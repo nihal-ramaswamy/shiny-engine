@@ -8,4 +8,7 @@ pub enum Direction {
     NorthWest,
     SouthEast,
     SouthWest,
+
+    NorthNorth,
+    SouthSouth,
 }

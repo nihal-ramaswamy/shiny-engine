@@ -1,4 +1,4 @@
-use crate::dto::{file::File, rank::Rank};
+use crate::dto::{color::Color, file::File, pawn::pawn_attacks, rank::Rank, square::Square};
 
 pub mod dto;
 pub mod utils;
@@ -24,4 +24,25 @@ fn main() {
     println!("File F: {:064b}", File::F.get_file_value());
     println!("File G: {:064b}", File::G.get_file_value());
     println!("File H: {:064b}", File::H.get_file_value());
+
+    println!("Pawn Attacks");
+    let wpawnattacks = pawn_attacks(Color::White);
+    let bpawnattacks = pawn_attacks(Color::Black);
+
+    for i in 0..64 {
+        let square = Square::get_square(i);
+        println!(
+            "{}, {}, {:064b}",
+            square,
+            Color::White,
+            wpawnattacks[i as usize]
+        );
+
+        println!(
+            "{}, {}, {:064b}",
+            square,
+            Color::Black,
+            bpawnattacks[i as usize]
+        );
+    }
 }
