@@ -1,1 +1,24 @@
-pub struct Board {}
+use crate::dto::{direction::Direction, file::File};
+
+pub struct Board {
+    pub board: u64,
+}
+
+impl Board {
+    pub fn shift(&mut self, direction: Direction) {
+        self.board = match direction {
+            Direction::North => self.board << 8,
+            Direction::South => self.board >> 8,
+            Direction::East => (self.board & !File::H.get_file_value()) << 1,
+            Direction::West => (self.board & !File::A.get_file_value()) >> 1,
+            Direction::NorthEast => (self.board & !File::H.get_file_value()) << 9,
+            Direction::NorthWest => (self.board & !File::A.get_file_value()) << 7,
+            Direction::SouthEast => (self.board & !File::H.get_file_value()) >> 7,
+            Direction::SouthWest => (self.board & !File::A.get_file_value()) >> 9,
+        };
+    }
+
+    pub fn empty_board() -> Self {
+        Self { board: 0 }
+    }
+}
