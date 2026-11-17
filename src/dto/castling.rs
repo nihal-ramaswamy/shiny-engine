@@ -5,6 +5,7 @@ pub struct CastlingRights {
 }
 
 impl CastlingRights {
+    pub const ALLOWED_FEN: &str = "KQkq-";
     pub const WHITE_KINGSIDE: u8 = 0b1000;
     pub const WHITE_QUEENSIDE: u8 = 0b0100;
     pub const BLACK_KINGSIDE: u8 = 0b0010;
@@ -18,6 +19,36 @@ impl CastlingRights {
     /// No castling rights.
     pub fn none() -> Self {
         Self { rights: 0 }
+    }
+
+    pub fn from_fen(rights_str: &str) -> CastlingRights {
+        let mut rights: u8 = 0;
+
+        rights |= if rights_str.contains("K") {
+            CastlingRights::WHITE_KINGSIDE
+        } else {
+            0u8
+        };
+
+        rights |= if rights_str.contains("Q") {
+            CastlingRights::WHITE_QUEENSIDE
+        } else {
+            0u8
+        };
+
+        rights |= if rights_str.contains("k") {
+            CastlingRights::BLACK_KINGSIDE
+        } else {
+            0u8
+        };
+
+        rights |= if rights_str.contains("q") {
+            CastlingRights::BLACK_QUEENSIDE
+        } else {
+            0u8
+        };
+
+        CastlingRights { rights }
     }
 
     /// FEN castling field, e.g. "KQkq", "Kq" or "-".

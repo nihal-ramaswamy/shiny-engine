@@ -1,4 +1,4 @@
-use crate::dto::{direction::Direction, file::File};
+use crate::dto::{direction::Direction, file::File, square::SquareValue};
 
 pub struct Board {
     pub board: u64,
@@ -16,6 +16,18 @@ impl Board {
             Direction::SouthEast => (self.board & !File::H.get_file_value()) >> 7,
             Direction::SouthWest => (self.board & !File::A.get_file_value()) >> 9,
         };
+    }
+
+    pub fn new_at_index(square_value: SquareValue) -> Self {
+        Board {
+            board: 1 << square_value.value,
+        }
+    }
+
+    pub fn set_index(&self, square_value: SquareValue) -> Self {
+        Board {
+            board: self.board | 1 << square_value.value,
+        }
     }
 
     pub fn empty_board() -> Self {

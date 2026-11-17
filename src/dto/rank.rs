@@ -112,8 +112,14 @@ mod tests {
     use super::*;
 
     const RANKS: [Rank; 8] = [
-        Rank::Rank1, Rank::Rank2, Rank::Rank3, Rank::Rank4,
-        Rank::Rank5, Rank::Rank6, Rank::Rank7, Rank::Rank8,
+        Rank::Rank1,
+        Rank::Rank2,
+        Rank::Rank3,
+        Rank::Rank4,
+        Rank::Rank5,
+        Rank::Rank6,
+        Rank::Rank7,
+        Rank::Rank8,
     ];
 
     #[test]
