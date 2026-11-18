@@ -117,7 +117,7 @@ mod tests {
 
     /// Parses and validates through from_fen (the validation runs at its end).
     fn parse(fen: &str) -> Result<Position, FenError> {
-        Position::default().from_fen(fen)
+        Position::from_fen(fen)
     }
 
     fn parse_ok(fen: &str) -> Position {
