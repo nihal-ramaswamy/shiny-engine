@@ -1,5 +1,6 @@
 use crate::dto::{direction::Direction, file::File, square::SquareValue};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Board {
     pub board: u64,
 }
@@ -28,6 +29,10 @@ impl Board {
         Board {
             board: self.board | 1 << square_value.value,
         }
+    }
+
+    pub fn is_index_set(&self, square_value: SquareValue) -> bool {
+        (self.board >> square_value.value) & 1 > 0
     }
 
     pub fn empty_board() -> Self {

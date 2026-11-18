@@ -7,7 +7,7 @@ use crate::utils::errors::FenError;
 
 // FEN
 impl Position {
-    pub fn from_fen(&self, fen: &str) -> Result<Position, FenError> {
+    pub fn from_fen(fen: &str) -> Result<Position, FenError> {
         let parts: Vec<&str> = fen.split_whitespace().collect();
         if parts.len() != 6 && parts.len() != 4 {
             return Err(FenError::WrongFieldCount(parts.len()));
@@ -115,15 +115,7 @@ impl Position {
             None => 1,
         };
 
-        // TODO: validations
-        // 1. Exactly one king per side
-        // 2. No pawns on rank 1 or rank 8
-        // 3. En passant: enemy pawn on the square in front of it (e3 -> white pawn on e4,
-        //    e6 -> black pawn on e5), and the ep square is empty
-        // 4. Castling rights match the board: K -> king e1 + rook h1, Q -> king e1 + rook a1,
-        //    k -> king e8 + rook h8, q -> king e8 + rook a8
-
-        Ok(Position {
+        let pos = Position {
             b_pawns,
             w_pawns,
             w_king,
@@ -142,7 +134,11 @@ impl Position {
             fullmoves,
             halfmoves,
             history: vec![],
-        })
+        };
+
+        pos.pre_search_validation()?;
+
+        Ok(pos)
     }
 
     pub fn to_fen(&self) -> String {
@@ -376,8 +372,14 @@ mod tests {
         let board = "4k3/8/8/8/8/8/8/4K3";
         assert!(matches!(parse_err(""), FenError::WrongFieldCount(0)));
         assert!(matches!(parse_err(board), FenError::WrongFieldCount(1)));
-        assert!(matches!(parse_err(&format!("{board} w -")), FenError::WrongFieldCount(3)));
-        assert!(matches!(parse_err(&format!("{board} w - - 0")), FenError::WrongFieldCount(5)));
+        assert!(matches!(
+            parse_err(&format!("{board} w -")),
+            FenError::WrongFieldCount(3)
+        ));
+        assert!(matches!(
+            parse_err(&format!("{board} w - - 0")),
+            FenError::WrongFieldCount(5)
+        ));
         assert!(matches!(
             parse_err(&format!("{board} w - - 0 1 extra")),
             FenError::WrongFieldCount(7)
@@ -399,21 +401,48 @@ mod tests {
     #[test]
     fn bad_rank_length() {
         // too many squares
-        assert!(matches!(parse_err("ppppppppp/8/8/8/8/8/8/4K2k w - - 0 1"), FenError::BadRank(8)));
-        assert!(matches!(parse_err("4k3/8/8/8/8/8/8/4K2k1 w - - 0 1"), FenError::BadRank(1)));
-        assert!(matches!(parse_err("4k3/8/8/8/8/8/8/54 w - - 0 1"), FenError::BadRank(1)));
+        assert!(matches!(
+            parse_err("ppppppppp/8/8/8/8/8/8/4K2k w - - 0 1"),
+            FenError::BadRank(8)
+        ));
+        assert!(matches!(
+            parse_err("4k3/8/8/8/8/8/8/4K2k1 w - - 0 1"),
+            FenError::BadRank(1)
+        ));
+        assert!(matches!(
+            parse_err("4k3/8/8/8/8/8/8/54 w - - 0 1"),
+            FenError::BadRank(1)
+        ));
         // too few squares
-        assert!(matches!(parse_err("4k3/7/8/8/8/8/8/4K3 w - - 0 1"), FenError::BadRank(7)));
-        assert!(matches!(parse_err("4k3/8/8/8/8/8/8/4K w - - 0 1"), FenError::BadRank(1)));
+        assert!(matches!(
+            parse_err("4k3/7/8/8/8/8/8/4K3 w - - 0 1"),
+            FenError::BadRank(7)
+        ));
+        assert!(matches!(
+            parse_err("4k3/8/8/8/8/8/8/4K w - - 0 1"),
+            FenError::BadRank(1)
+        ));
         // empty rank between slashes
-        assert!(matches!(parse_err("4k3/8/8/8//8/8/4K3 w - - 0 1"), FenError::BadRank(4)));
+        assert!(matches!(
+            parse_err("4k3/8/8/8//8/8/4K3 w - - 0 1"),
+            FenError::BadRank(4)
+        ));
     }
 
     #[test]
     fn unknown_board_characters() {
-        assert!(matches!(parse_err("4k3/8/8/8/8/8/8/4K2X w - - 0 1"), FenError::UnknownPiece('X')));
-        assert!(matches!(parse_err("4k3/8/8/8/8/8/8/9 w - - 0 1"), FenError::UnknownPiece('9')));
-        assert!(matches!(parse_err("4k3/8/8/8/8/8/8/0K7 w - - 0 1"), FenError::UnknownPiece('0')));
+        assert!(matches!(
+            parse_err("4k3/8/8/8/8/8/8/4K2X w - - 0 1"),
+            FenError::UnknownPiece('X')
+        ));
+        assert!(matches!(
+            parse_err("4k3/8/8/8/8/8/8/9 w - - 0 1"),
+            FenError::UnknownPiece('9')
+        ));
+        assert!(matches!(
+            parse_err("4k3/8/8/8/8/8/8/0K7 w - - 0 1"),
+            FenError::UnknownPiece('0')
+        ));
     }
 
     #[test]
@@ -428,31 +457,46 @@ mod tests {
     fn bad_castling() {
         for castling in ["K-", "-K", "--", "KK", "KQkqK", "kk", "A", "KQkx"] {
             let fen = format!("r3k2r/8/8/8/8/8/8/R3K2R w {castling} - 0 1");
-            assert!(matches!(parse_err(&fen), FenError::BadCastling), "{castling}");
+            assert!(
+                matches!(parse_err(&fen), FenError::BadCastling),
+                "{castling}"
+            );
         }
     }
 
     #[test]
     fn bad_en_passant() {
         let cases = [
-            ("w", "zz"),  // not a square
-            ("w", "E6"),  // uppercase
-            ("w", "e9"),  // off the board
-            ("b", "e4"),  // wrong rank
-            ("w", "e3"),  // rank 3 but white to move
-            ("b", "e6"),  // rank 6 but black to move
+            ("w", "zz"), // not a square
+            ("w", "E6"), // uppercase
+            ("w", "e9"), // off the board
+            ("b", "e4"), // wrong rank
+            ("w", "e3"), // rank 3 but white to move
+            ("b", "e6"), // rank 6 but black to move
         ];
         for (side, ep) in cases {
             let fen = format!("4k3/8/8/8/8/8/8/4K3 {side} - {ep} 0 1");
-            assert!(matches!(parse_err(&fen), FenError::BadEnPassant), "{side} {ep}");
+            assert!(
+                matches!(parse_err(&fen), FenError::BadEnPassant),
+                "{side} {ep}"
+            );
         }
     }
 
     #[test]
     fn bad_clocks() {
-        for (half, full) in [("a", "1"), ("0", "b"), ("-1", "1"), ("1.5", "1"), ("0", "x9")] {
+        for (half, full) in [
+            ("a", "1"),
+            ("0", "b"),
+            ("-1", "1"),
+            ("1.5", "1"),
+            ("0", "x9"),
+        ] {
             let fen = format!("4k3/8/8/8/8/8/8/4K3 w - - {half} {full}");
-            assert!(matches!(parse_err(&fen), FenError::BadClock), "{half} {full}");
+            assert!(
+                matches!(parse_err(&fen), FenError::BadClock),
+                "{half} {full}"
+            );
         }
     }
 }

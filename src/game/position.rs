@@ -3,7 +3,9 @@ use std::fmt;
 use crate::dto::{board::Board, castling::CastlingRights, piece::Piece};
 
 mod fen;
+mod validate;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Position {
     b_pawns: Board,
     w_pawns: Board,
