@@ -3,17 +3,38 @@
 Goal: an NNUE chess engine in Rust, written mostly by hand. Claude's role: review code, write tests to code against, explain concepts and help debug, without taking over the implementation.
 
 ## Done so far
+
+### Board basics
 - Bitboard layout: bit 0 = a1 … bit 63 = h8 (north = +8, east = +1)
 - Starting-position bitboards, with a test checking that pieces don't overlap and the counts are right
-- `Board::shift` directions (SouthEast = >> 7, SouthWest = >> 9)
-- `to_fen()` and `Display` for `Position` (board plus FEN)
-- `File` / `Rank` helpers (`from_index`, `from_square`, `to_char`), `Piece` enum, `CastlingRights` type
-- `history: Vec<u64>` field added to `Position`, not used yet
+- `Board` helpers: `shift(Direction)` (SouthEast = >> 7, SouthWest = >> 9), `new_at_index`, `set_index`, `is_index_set`, `empty_board`
+- `File` / `Rank` / `Square` helpers (`from_index`, `from_square`, `to_char`, square names ↔ indices), `Piece` enum, `CastlingRights` type
+- `Display` for `Position` (board plus FEN)
+- `history: Vec<u64>` field on `Position`, not used yet
+
+### 1. FEN (merged in PR #1)
+- `Position::to_fen()`
+- `Position::from_fen(fen) -> Result<Position, FenError>`: single-pass board parsing, 4 or 6 fields (missing clocks default to `0 1`), extra whitespace allowed
+- Syntax errors as `FenError`: field count, rank count, rank length, unknown piece, side to move, castling letters, en passant square / rank vs side to move, move counters
+- Position checks in `validate.rs` (`pre_search_validation`, run at the end of `from_fen`; errors are `PositionError`, wrapped as `FenError::InvalidPosition`):
+  - exactly one king per side
+  - no pawns on rank 1 or 8
+  - each castling right has its king and rook on their home squares
+  - en passant: the pawn that just moved is in front of the ep square, and the ep square is empty
+- Tests in `fen.rs` and `validate.rs` (round trips incl. Kiwipete and perft positions 3–5, every error variant)
+
+### 2. Move representation (branch `featureMoves`)
+- `Move(u16)` in `game/position/moves.rs`: from square in bits 10–15, to square in bits 4–9, flag in bits 0–3
+- `Move::new(from, to, flag)`, getters and setters for each field, `to_uci()` (`"e2e4"`, `"e7e8q"`; castling as the king's move, en passant as the pawn's)
+- `MoveFlag` enum in `dto/move_flag.rs`, Chess Programming Wiki codes: 0 quiet, 1 double push, 2/3 king/queen castle, 4 capture, 5 en passant, 8–11 promotions (N/B/R/Q), 12–15 promotion captures
+  - `get_code()` / `from_code()`, `is_capture()`, `is_promotion()`, `promotion_piece(white) -> Option<Piece>`, `promotion_char() -> Option<char>`
+- Tests in `moves.rs` and `move_flag.rs` (every from × to × flag round trip, bit layout, setters only touching their own field, all UCI cases)
+
+### Open from earlier steps
+- "Side not to move is not in check" validation: add once `is_square_attacked` exists (step 3).
 
 ## Next steps
 
-1. **FEN parsing:** `Position::from_fen`, so you can load any position for testing.
-2. **Move representation:** 16 bits (from 6 bits, to 6 bits, flags 4 bits: promotion / capture / castling / en passant / double push), plus `to_uci()` (e.g. "e2e4", "e7e8q").
 3. **Attack tables**
    - Precomputed knight, king and pawn attacks for every square.
    - Sliding pieces (bishop, rook, queen): ray loops first, magic bitboards later.

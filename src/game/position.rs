@@ -3,6 +3,7 @@ use std::fmt;
 use crate::dto::{board::Board, castling::CastlingRights, piece::Piece};
 
 mod fen;
+mod moves;
 mod validate;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
