@@ -1,3 +1,5 @@
+use crate::dto::direction::Direction;
+
 /// Square names indexed by bit index (0 = a1 … 63 = h8).
 #[rustfmt::skip]
 const SQUARE_NAMES: [&str; 64] = [
@@ -29,7 +31,7 @@ pub struct SquareValue {
 1 |  0   1   2   3   4   5   6   7
  */
 impl SquareValue {
-    pub fn new(square: Square) -> Self {
+    pub const fn new(square: Square) -> SquareValue {
         let value: u8 = match square {
             Square::A1 => 0,
             Square::B1 => 1,
@@ -108,7 +110,7 @@ impl SquareValue {
         SquareValue { square, value }
     }
 
-    pub fn to_square(square: u8) -> Square {
+    pub const fn to_square(square: u8) -> Square {
         match square {
             0 => Square::A1,
             1 => Square::B1,
@@ -191,6 +193,20 @@ impl SquareValue {
         let square = SquareValue::to_square(value);
         SquareValue { square, value }
     }
+
+    /// It is the callers responsibility to ensure that the shifts result in valid squares
+    pub const fn get_shift(sq: u8, direction: Direction) -> u8 {
+        match direction {
+            Direction::East => sq + 1,
+            Direction::West => sq - 1,
+            Direction::North => sq + 8,
+            Direction::South => sq - 8,
+            Direction::NorthEast => sq + 9,
+            Direction::NorthWest => sq + 7,
+            Direction::SouthEast => sq - 7,
+            Direction::SouthWest => sq - 9,
+        }
+    }
 }
 
 #[rustfmt::skip]
@@ -211,7 +227,7 @@ pub enum Square {
 }
 
 impl Square {
-    pub fn get_square(&self) -> SquareValue {
+    pub const fn get_square(&self) -> SquareValue {
         SquareValue::new(*self)
     }
 
@@ -258,7 +274,7 @@ mod tests {
     fn round_trip_all_squares() {
         for index in 0..64u8 {
             let name = Square::index_to_name(index);
-            assert_eq!(Square::name_to_index(&name), Some(index), "{name}");
+            assert_eq!(Square::name_to_index(name), Some(index), "{name}");
         }
     }
 
@@ -284,5 +300,96 @@ mod tests {
     #[should_panic]
     fn index_out_of_range_panics() {
         Square::index_to_name(64);
+    }
+}
+
+#[cfg(test)]
+mod shift_tests {
+    use super::*;
+
+    const ALL_DIRECTIONS: [(Direction, i32, i32); 8] = [
+        (Direction::North, 1, 0),
+        (Direction::South, -1, 0),
+        (Direction::East, 0, 1),
+        (Direction::West, 0, -1),
+        (Direction::NorthEast, 1, 1),
+        (Direction::NorthWest, 1, -1),
+        (Direction::SouthEast, -1, 1),
+        (Direction::SouthWest, -1, -1),
+    ];
+
+    #[test]
+    fn get_shift_examples() {
+        let e4 = Square::E4.get_square().value;
+        let cases = [
+            (Direction::North, Square::E5),
+            (Direction::South, Square::E3),
+            (Direction::East, Square::F4),
+            (Direction::West, Square::D4),
+            (Direction::NorthEast, Square::F5),
+            (Direction::NorthWest, Square::D5),
+            (Direction::SouthEast, Square::F3),
+            (Direction::SouthWest, Square::D3),
+        ];
+        for (direction, expected) in cases {
+            assert_eq!(
+                SquareValue::get_shift(e4, direction),
+                expected.get_square().value,
+                "{direction:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn get_shift_matches_rank_and_file_for_every_valid_step() {
+        for index in 0..64u8 {
+            let (rank, file) = ((index / 8) as i32, (index % 8) as i32);
+            for (direction, dr, df) in ALL_DIRECTIONS {
+                let (r, f) = (rank + dr, file + df);
+                if (0..8).contains(&r) && (0..8).contains(&f) {
+                    let expected = (r * 8 + f) as u8;
+                    assert_eq!(
+                        SquareValue::get_shift(index, direction),
+                        expected,
+                        "{index} {direction:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn opposite_shifts_cancel_out() {
+        let pairs = [
+            (Direction::North, Direction::South),
+            (Direction::East, Direction::West),
+            (Direction::NorthEast, Direction::SouthWest),
+            (Direction::NorthWest, Direction::SouthEast),
+        ];
+        let d4 = Square::D4.get_square().value;
+        for (a, b) in pairs {
+            assert_eq!(
+                SquareValue::get_shift(SquareValue::get_shift(d4, a), b),
+                d4,
+                "{a:?} / {b:?}"
+            );
+            assert_eq!(
+                SquareValue::get_shift(SquareValue::get_shift(d4, b), a),
+                d4,
+                "{b:?} / {a:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn from_file_and_rank_every_square() {
+        for rank in 0..8u8 {
+            for file in 0..8u8 {
+                let sv = SquareValue::from_file_and_rank(file, rank);
+                assert_eq!(sv.value, rank * 8 + file);
+                assert_eq!(sv.square, SquareValue::to_square(rank * 8 + file));
+            }
+        }
+        assert_eq!(SquareValue::from_file_and_rank(4, 3).square, Square::E4);
     }
 }

@@ -217,13 +217,38 @@ mod tests {
             (Square::E7, Square::E8, MoveFlag::BishopPromotion, "e7e8b"),
             (Square::E7, Square::E8, MoveFlag::RookPromotion, "e7e8r"),
             (Square::E7, Square::E8, MoveFlag::QueenPromotion, "e7e8q"),
-            (Square::E7, Square::D8, MoveFlag::KnightPromotionCapture, "e7d8n"),
-            (Square::E7, Square::F8, MoveFlag::BishopPromotionCapture, "e7f8b"),
-            (Square::E7, Square::D8, MoveFlag::RookPromotionCapture, "e7d8r"),
-            (Square::E7, Square::F8, MoveFlag::QueenPromotionCapture, "e7f8q"),
+            (
+                Square::E7,
+                Square::D8,
+                MoveFlag::KnightPromotionCapture,
+                "e7d8n",
+            ),
+            (
+                Square::E7,
+                Square::F8,
+                MoveFlag::BishopPromotionCapture,
+                "e7f8b",
+            ),
+            (
+                Square::E7,
+                Square::D8,
+                MoveFlag::RookPromotionCapture,
+                "e7d8r",
+            ),
+            (
+                Square::E7,
+                Square::F8,
+                MoveFlag::QueenPromotionCapture,
+                "e7f8q",
+            ),
             // black promotions use the same lowercase letters
             (Square::B2, Square::B1, MoveFlag::QueenPromotion, "b2b1q"),
-            (Square::B2, Square::A1, MoveFlag::KnightPromotionCapture, "b2a1n"),
+            (
+                Square::B2,
+                Square::A1,
+                MoveFlag::KnightPromotionCapture,
+                "b2a1n",
+            ),
         ];
         for (from, to, flag, uci) in cases {
             assert_eq!(mv(from, to, flag).to_uci().as_deref(), Some(uci));

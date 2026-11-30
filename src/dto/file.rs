@@ -11,7 +11,7 @@ pub enum File {
 }
 
 impl File {
-    pub fn get_file_value(&self) -> u64 {
+    pub const fn get_file_value(&self) -> u64 {
         match self {
             File::A => 0x0101010101010101,
             File::B => 0x0202020202020202,
@@ -25,7 +25,7 @@ impl File {
     }
 
     /// File from a 0-based index (0 = A … 7 = H).
-    pub fn from_index(index: u8) -> File {
+    pub const fn from_index(index: u8) -> File {
         match index {
             0 => File::A,
             1 => File::B,
@@ -35,12 +35,12 @@ impl File {
             5 => File::F,
             6 => File::G,
             7 => File::H,
-            _ => panic!("file index out of range: {index}"),
+            _ => panic!("file index out of range"),
         }
     }
 
     /// File of a square index (0 = a1 … 63 = h8).
-    pub fn from_square(square: u8) -> File {
+    pub const fn from_square(square: u8) -> File {
         File::from_index(square % 8)
     }
 
@@ -105,13 +105,26 @@ impl File {
             _ => None,
         }
     }
+
+    pub const fn is_edge(file: File) -> bool {
+        matches!(file, File::A | File::H)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const FILES: [File; 8] = [File::A, File::B, File::C, File::D, File::E, File::F, File::G, File::H];
+    const FILES: [File; 8] = [
+        File::A,
+        File::B,
+        File::C,
+        File::D,
+        File::E,
+        File::F,
+        File::G,
+        File::H,
+    ];
 
     #[test]
     fn file_masks() {
@@ -144,5 +157,54 @@ mod tests {
     #[should_panic]
     fn file_index_out_of_range_panics() {
         File::index_to_name(8);
+    }
+}
+
+#[cfg(test)]
+mod helper_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_and_h_are_edges() {
+        for (index, file) in (0..8u8).map(|i| (i, File::from_index(i))) {
+            assert_eq!(File::is_edge(file), index == 0 || index == 7, "{file:?}");
+        }
+    }
+
+    #[test]
+    fn from_index_in_order() {
+        let expected = [
+            File::A,
+            File::B,
+            File::C,
+            File::D,
+            File::E,
+            File::F,
+            File::G,
+            File::H,
+        ];
+        for (index, file) in expected.into_iter().enumerate() {
+            assert_eq!(File::from_index(index as u8), file);
+        }
+    }
+
+    #[test]
+    fn from_square_every_square() {
+        for square in 0..64u8 {
+            assert_eq!(
+                File::from_square(square),
+                File::from_index(square % 8),
+                "{square}"
+            );
+        }
+        assert_eq!(File::from_square(0), File::A); // a1
+        assert_eq!(File::from_square(28), File::E); // e4
+        assert_eq!(File::from_square(63), File::H); // h8
+    }
+
+    #[test]
+    #[should_panic(expected = "file index out of range")]
+    fn from_index_out_of_range_panics() {
+        File::from_index(8);
     }
 }

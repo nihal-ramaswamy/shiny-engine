@@ -11,7 +11,7 @@ pub enum Rank {
 }
 
 impl Rank {
-    pub fn get_rank_value(&self) -> u64 {
+    pub const fn get_rank_value(&self) -> u64 {
         match self {
             Rank::Rank1 => 0x00000000000000FF,
             Rank::Rank2 => 0x000000000000FF00,
@@ -25,7 +25,7 @@ impl Rank {
     }
 
     /// Rank from a 0-based index (0 = Rank1 … 7 = Rank8).
-    pub fn from_index(index: u8) -> Rank {
+    pub const fn from_index(index: u8) -> Rank {
         match index {
             0 => Rank::Rank1,
             1 => Rank::Rank2,
@@ -35,12 +35,12 @@ impl Rank {
             5 => Rank::Rank6,
             6 => Rank::Rank7,
             7 => Rank::Rank8,
-            _ => panic!("rank index out of range: {index}"),
+            _ => panic!("rank index out of range"),
         }
     }
 
     /// Rank of a square index (0 = a1 … 63 = h8).
-    pub fn from_square(square: u8) -> Rank {
+    pub const fn from_square(square: u8) -> Rank {
         Rank::from_index(square / 8)
     }
 
@@ -105,6 +105,10 @@ impl Rank {
             _ => None,
         }
     }
+
+    pub const fn is_edge(rank: Rank) -> bool {
+        matches!(rank, Rank::Rank1 | Rank::Rank8)
+    }
 }
 
 #[cfg(test)]
@@ -153,5 +157,54 @@ mod tests {
     #[should_panic]
     fn rank_index_out_of_range_panics() {
         Rank::index_to_name(8);
+    }
+}
+
+#[cfg(test)]
+mod helper_tests {
+    use super::*;
+
+    #[test]
+    fn only_first_and_eighth_are_edges() {
+        for (index, rank) in (0..8u8).map(|i| (i, Rank::from_index(i))) {
+            assert_eq!(Rank::is_edge(rank), index == 0 || index == 7, "{rank:?}");
+        }
+    }
+
+    #[test]
+    fn from_index_in_order() {
+        let expected = [
+            Rank::Rank1,
+            Rank::Rank2,
+            Rank::Rank3,
+            Rank::Rank4,
+            Rank::Rank5,
+            Rank::Rank6,
+            Rank::Rank7,
+            Rank::Rank8,
+        ];
+        for (index, rank) in expected.into_iter().enumerate() {
+            assert_eq!(Rank::from_index(index as u8), rank);
+        }
+    }
+
+    #[test]
+    fn from_square_every_square() {
+        for square in 0..64u8 {
+            assert_eq!(
+                Rank::from_square(square),
+                Rank::from_index(square / 8),
+                "{square}"
+            );
+        }
+        assert_eq!(Rank::from_square(0), Rank::Rank1); // a1
+        assert_eq!(Rank::from_square(28), Rank::Rank4); // e4
+        assert_eq!(Rank::from_square(63), Rank::Rank8); // h8
+    }
+
+    #[test]
+    #[should_panic(expected = "rank index out of range")]
+    fn from_index_out_of_range_panics() {
+        Rank::from_index(8);
     }
 }
