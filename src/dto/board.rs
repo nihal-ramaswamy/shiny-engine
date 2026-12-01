@@ -44,6 +44,11 @@ impl Board {
         Self { board: 0 }
     }
 
+    /// Returns lowest bit count set
+    pub const fn get_square_set(board: Self) -> Square {
+        SquareValue::to_square(board.board.trailing_zeros() as u8)
+    }
+
     pub const fn is_next_square_out_of_bounds(sq: Square, direction: Direction) -> bool {
         let temp_sq = sq.get_square().value;
 

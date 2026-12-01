@@ -7,6 +7,7 @@ pub enum PositionError {
     EnPassantMismatch(Square),            // 3. no pawn that just moved, or ep square not empty
     EnPassantTurnMismatch,
     CastlingMismatch(char), // 4. 'K', 'Q', 'k' or 'q' right without king + rook in place
+    SideNotToMoveInCheck(bool),
 }
 
 #[derive(Debug, PartialEq, Eq)]

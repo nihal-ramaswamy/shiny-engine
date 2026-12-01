@@ -1,6 +1,8 @@
 use crate::{
     dto::{
         castling::CastlingRights,
+        file::File,
+        rank::Rank,
         square::{Square, SquareValue},
     },
     game::position::Position,
@@ -8,6 +10,12 @@ use crate::{
 };
 
 impl Position {
+    /// 1. Exactly one king per side
+    /// 2. No pawns on rank 1 or rank 8
+    /// 3. En passant: enemy pawn on the square in front of it (e3 -> white pawn on e4,
+    ///    e6 -> black pawn on e5), and the ep square is empty
+    /// 4. Castling rights match the board: K -> king e1 + rook h1, Q -> king e1 + rook a1,
+    ///    k -> king e8 + rook h8, q -> king e8 + rook a8
     pub fn pre_search_validation(&self) -> Result<(), FenError> {
         // Exactly one king per side
         if self.w_king.board.count_ones() != 1 || self.b_king.board.count_ones() != 1 {
@@ -72,7 +80,6 @@ impl Position {
         // En passant: enemy pawn on the square in front of it
         // En passant: the enemy pawn that just moved is in front of the ep square,
         // and the ep square itself is empty
-        // En passant: the en passant is on the right turn
         if self.en_passant.board != 0 {
             let ep = self.en_passant.board.trailing_zeros() as u8;
 
@@ -117,7 +124,7 @@ mod tests {
 
     /// Parses and validates through from_fen (the validation runs at its end).
     fn parse(fen: &str) -> Result<Position, FenError> {
-        Position::from_fen(fen)
+        Position::default().from_fen(fen)
     }
 
     fn parse_ok(fen: &str) -> Position {
@@ -179,11 +186,7 @@ mod tests {
             ("3kk3/8/8/8/8/8/8/3KK3 w - - 0 1", 2, 2),
         ];
         for (fen, white, black) in cases {
-            assert_eq!(
-                invalid(fen),
-                PositionError::KingCount { white, black },
-                "{fen}"
-            );
+            assert_eq!(invalid(fen), PositionError::KingCount { white, black }, "{fen}");
         }
     }
 
@@ -321,11 +324,7 @@ mod tests {
             ("4k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", 'q'), // no rook a8
         ];
         for (fen, right) in cases {
-            assert_eq!(
-                invalid(fen),
-                PositionError::CastlingMismatch(right),
-                "{fen}"
-            );
+            assert_eq!(invalid(fen), PositionError::CastlingMismatch(right), "{fen}");
         }
     }
 
