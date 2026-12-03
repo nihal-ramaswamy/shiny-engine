@@ -24,6 +24,19 @@ impl File {
         }
     }
 
+    pub fn get_all_files() -> [Self; 8] {
+        [
+            File::A,
+            File::B,
+            File::C,
+            File::D,
+            File::E,
+            File::F,
+            File::G,
+            File::H,
+        ]
+    }
+
     /// File from a 0-based index (0 = A … 7 = H).
     pub const fn from_index(index: u8) -> File {
         match index {

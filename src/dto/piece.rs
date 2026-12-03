@@ -1,3 +1,5 @@
+use crate::dto::{board::Board, square::Square};
+
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Piece {
     WhitePawn,
@@ -30,6 +32,109 @@ impl Piece {
             Piece::BlackRook => 'r',
             Piece::BlackQueen => 'q',
             Piece::BlackKing => 'k',
+        }
+    }
+
+    pub fn get_all_pieces() -> [Self; 12] {
+        [
+            Piece::WhitePawn,
+            Piece::WhiteKnight,
+            Piece::WhiteBishop,
+            Piece::WhiteRook,
+            Piece::WhiteQueen,
+            Piece::WhiteKing,
+            Piece::BlackPawn,
+            Piece::BlackKnight,
+            Piece::BlackBishop,
+            Piece::BlackRook,
+            Piece::BlackQueen,
+            Piece::BlackKing,
+        ]
+    }
+
+    // Used for zorbist indexing
+    pub fn to_index(&self) -> u8 {
+        match self {
+            Piece::WhitePawn => 0,
+            Piece::WhiteKnight => 1,
+            Piece::WhiteBishop => 2,
+            Piece::WhiteRook => 3,
+            Piece::WhiteQueen => 4,
+            Piece::WhiteKing => 5,
+            Piece::BlackPawn => 6,
+            Piece::BlackKnight => 7,
+            Piece::BlackBishop => 8,
+            Piece::BlackRook => 9,
+            Piece::BlackQueen => 10,
+            Piece::BlackKing => 11,
+        }
+    }
+
+    pub fn from_index(index: u8) -> Self {
+        match index {
+            0 => Piece::WhitePawn,
+            1 => Piece::WhiteKnight,
+            2 => Piece::WhiteBishop,
+            3 => Piece::WhiteRook,
+            4 => Piece::WhiteQueen,
+            5 => Piece::WhiteKing,
+            6 => Piece::BlackPawn,
+            7 => Piece::BlackKnight,
+            8 => Piece::BlackBishop,
+            9 => Piece::BlackRook,
+            10 => Piece::BlackQueen,
+            11 => Piece::BlackKing,
+            _ => panic!("file index out of range"),
+        }
+    }
+
+    pub fn get_second_last_rank_pawns(turn: bool) -> Board {
+        Board {
+            board: match turn {
+                true => 0x00FF_0000_0000_0000,  // rank 7
+                false => 0x0000_0000_0000_FF00, // rank 2
+            },
+        }
+    }
+
+    pub fn get_starting_rank_pawns(turn: bool) -> Board {
+        Board {
+            board: match turn {
+                false => 0x00FF_0000_0000_0000, // rank 7
+                true => 0x0000_0000_0000_FF00,  // rank 2
+            },
+        }
+    }
+
+    /// Castling side: true -> OO, false -> OOO
+    /// turn: true -> white, false -> black
+    /// Return [[King square, Rook Square, King Final Square, Rook Final Square], [In between squares]]
+    ///
+    pub fn get_castling_squares(castling_side: bool, turn: bool) -> ([Square; 4], [Square; 3]) {
+        if turn {
+            if castling_side {
+                (
+                    [Square::E1, Square::H1, Square::G1, Square::F1],
+                    [Square::F1, Square::G1, Square::Empty],
+                )
+            } else {
+                (
+                    [Square::E1, Square::A1, Square::C1, Square::D1],
+                    [Square::D1, Square::C1, Square::B1],
+                )
+            }
+        } else {
+            if castling_side {
+                (
+                    [Square::E8, Square::H8, Square::G8, Square::F8],
+                    [Square::F8, Square::G8, Square::Empty],
+                )
+            } else {
+                (
+                    [Square::E8, Square::A8, Square::C8, Square::D8],
+                    [Square::D8, Square::C8, Square::B8],
+                )
+            }
         }
     }
 }

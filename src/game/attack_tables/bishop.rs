@@ -43,8 +43,8 @@ impl PieceAttacks for BishopAttacks {
 }
 
 impl SlidingAttacks for BishopAttacks {
-    fn get_directions() -> Vec<Direction> {
-        vec![
+    fn get_directions() -> &'static [Direction] {
+        &[
             Direction::NorthEast,
             Direction::NorthWest,
             Direction::SouthEast,

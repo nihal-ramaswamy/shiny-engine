@@ -1,0 +1,493 @@
+use crate::{
+    dto::{
+        board::Board,
+        castling::CastlingRights,
+        direction::Direction,
+        move_flag::MoveFlag,
+        moves::Move,
+        piece::Piece,
+        square::{Square, SquareValue},
+        undo_move::UndoMove,
+        zobrist::ZobristKeys,
+    },
+    game::position::Position,
+};
+
+impl Position {
+    fn clear_and_set(board: &mut Board, from: SquareValue, to: SquareValue) {
+        *board = board.clear_index(from).set_index(to);
+    }
+
+    fn get_board_for_piece(&mut self, piece: Piece) -> &mut Board {
+        match piece {
+            Piece::WhitePawn => &mut self.w_pawns,
+            Piece::WhiteKnight => &mut self.w_knight,
+            Piece::WhiteBishop => &mut self.w_bishop,
+            Piece::WhiteRook => &mut self.w_rook,
+            Piece::WhiteQueen => &mut self.w_queen,
+            Piece::WhiteKing => &mut self.w_king,
+            Piece::BlackPawn => &mut self.b_pawns,
+            Piece::BlackKnight => &mut self.b_knight,
+            Piece::BlackBishop => &mut self.b_bishop,
+            Piece::BlackRook => &mut self.b_rook,
+            Piece::BlackQueen => &mut self.b_queen,
+            Piece::BlackKing => &mut self.b_king,
+        }
+    }
+
+    fn promote_piece(
+        &mut self,
+        from_sq_value: SquareValue,
+        to_sq_value: SquareValue,
+        is_capture: bool,
+        promoted_piece: Piece,
+    ) -> Option<Piece> {
+        let mut captured = None;
+        if is_capture {
+            captured = self.piece_at(to_sq_value.value);
+            let captured_board = self.get_board_for_square(to_sq_value);
+            *captured_board = captured_board.clear_index(to_sq_value);
+        }
+
+        let pawns = self.get_board_for_square(from_sq_value);
+        *pawns = pawns.clear_index(from_sq_value);
+
+        let promoted_board = self.get_board_for_piece(promoted_piece);
+        *promoted_board = promoted_board.set_index(to_sq_value);
+
+        captured
+    }
+
+    fn get_board_for_square(&mut self, sq_value: SquareValue) -> &mut Board {
+        let piece = self.piece_at(sq_value.value);
+
+        match piece {
+            Some(Piece::WhitePawn) => &mut self.w_pawns,
+            Some(Piece::WhiteBishop) => &mut self.w_bishop,
+            Some(Piece::WhiteKing) => &mut self.w_king,
+            Some(Piece::WhiteKnight) => &mut self.w_knight,
+            Some(Piece::WhiteQueen) => &mut self.w_queen,
+            Some(Piece::WhiteRook) => &mut self.w_rook,
+
+            Some(Piece::BlackPawn) => &mut self.b_pawns,
+            Some(Piece::BlackBishop) => &mut self.b_bishop,
+            Some(Piece::BlackKing) => &mut self.b_king,
+            Some(Piece::BlackKnight) => &mut self.b_knight,
+            Some(Piece::BlackQueen) => &mut self.b_queen,
+            Some(Piece::BlackRook) => &mut self.b_rook,
+            None => panic!("No piece found"),
+        }
+    }
+
+    pub fn make_move(&mut self, mv: Move) -> UndoMove {
+        let old_hash = self.hash;
+        let old_castling_rights = self.castling_rights;
+        let old_en_passant = self.en_passant;
+        let old_halfmoves = self.halfmoves;
+        let old_en_passant_key = ZobristKeys::en_passant(self);
+
+        let move_flag: MoveFlag = mv.get_flag().unwrap();
+
+        let from = mv.get_from_sq();
+        let from_sq_value = SquareValue::new(from);
+
+        let to = mv.get_to_sq();
+        let to_sq_value = SquareValue::new(to);
+
+        let piece = self.piece_at(from_sq_value.value).unwrap();
+
+        let mut piece_captured: Option<Piece> = None;
+
+        match move_flag {
+            MoveFlag::QuietMove => match piece {
+                Piece::WhitePawn => {
+                    Position::clear_and_set(&mut self.w_pawns, from_sq_value, to_sq_value)
+                }
+                Piece::WhiteBishop => {
+                    Position::clear_and_set(&mut self.w_bishop, from_sq_value, to_sq_value)
+                }
+                Piece::WhiteKing => {
+                    Position::clear_and_set(&mut self.w_king, from_sq_value, to_sq_value)
+                }
+                Piece::WhiteKnight => {
+                    Position::clear_and_set(&mut self.w_knight, from_sq_value, to_sq_value)
+                }
+                Piece::WhiteQueen => {
+                    Position::clear_and_set(&mut self.w_queen, from_sq_value, to_sq_value)
+                }
+                Piece::WhiteRook => {
+                    Position::clear_and_set(&mut self.w_rook, from_sq_value, to_sq_value)
+                }
+
+                Piece::BlackPawn => {
+                    Position::clear_and_set(&mut self.b_pawns, from_sq_value, to_sq_value)
+                }
+                Piece::BlackBishop => {
+                    Position::clear_and_set(&mut self.b_bishop, from_sq_value, to_sq_value)
+                }
+                Piece::BlackKing => {
+                    Position::clear_and_set(&mut self.b_king, from_sq_value, to_sq_value)
+                }
+                Piece::BlackKnight => {
+                    Position::clear_and_set(&mut self.b_knight, from_sq_value, to_sq_value)
+                }
+                Piece::BlackQueen => {
+                    Position::clear_and_set(&mut self.b_queen, from_sq_value, to_sq_value)
+                }
+                Piece::BlackRook => {
+                    Position::clear_and_set(&mut self.b_rook, from_sq_value, to_sq_value)
+                }
+            },
+            MoveFlag::DoublePawnPush => {
+                self.en_passant = Board::new_at_index(
+                    SquareValue::to_square((from_sq_value.value + to_sq_value.value) >> 1)
+                        .get_square(),
+                );
+                Position::clear_and_set(
+                    self.get_board_for_square(from_sq_value),
+                    from_sq_value,
+                    to_sq_value,
+                );
+            }
+            MoveFlag::KingCastle => match piece {
+                Piece::WhiteKing => {
+                    let castling_squares = Piece::get_castling_squares(true, true).0;
+                    Position::clear_and_set(
+                        &mut self.w_king,
+                        SquareValue::new(castling_squares[0]),
+                        SquareValue::new(castling_squares[2]),
+                    );
+                    Position::clear_and_set(
+                        &mut self.w_rook,
+                        SquareValue::new(castling_squares[1]),
+                        SquareValue::new(castling_squares[3]),
+                    );
+                }
+                Piece::BlackKing => {
+                    let castling_squares = Piece::get_castling_squares(true, false).0;
+                    Position::clear_and_set(
+                        &mut self.b_king,
+                        SquareValue::new(castling_squares[0]),
+                        SquareValue::new(castling_squares[2]),
+                    );
+                    Position::clear_and_set(
+                        &mut self.b_rook,
+                        SquareValue::new(castling_squares[1]),
+                        SquareValue::new(castling_squares[3]),
+                    );
+                }
+                _ => {}
+            },
+            MoveFlag::QueenCastle => match piece {
+                Piece::WhiteKing => {
+                    let castling_squares = Piece::get_castling_squares(false, true).0;
+                    Position::clear_and_set(
+                        &mut self.w_king,
+                        SquareValue::new(castling_squares[0]),
+                        SquareValue::new(castling_squares[2]),
+                    );
+                    Position::clear_and_set(
+                        &mut self.w_rook,
+                        SquareValue::new(castling_squares[1]),
+                        SquareValue::new(castling_squares[3]),
+                    );
+                }
+                Piece::BlackKing => {
+                    let castling_squares = Piece::get_castling_squares(false, false).0;
+                    Position::clear_and_set(
+                        &mut self.b_king,
+                        SquareValue::new(castling_squares[0]),
+                        SquareValue::new(castling_squares[2]),
+                    );
+                    Position::clear_and_set(
+                        &mut self.b_rook,
+                        SquareValue::new(castling_squares[1]),
+                        SquareValue::new(castling_squares[3]),
+                    );
+                }
+                _ => {}
+            },
+            MoveFlag::Capture => {
+                piece_captured = self.piece_at(to_sq_value.value);
+                let captured_board = self.get_board_for_square(to_sq_value);
+                *captured_board = captured_board.clear_index(to_sq_value);
+
+                let attack_board = self.get_board_for_square(from_sq_value);
+                Position::clear_and_set(attack_board, from_sq_value, to_sq_value);
+            }
+            MoveFlag::EnPassantCapture => {
+                let en_passant_sq = Board::get_square_set(self.en_passant);
+                piece_captured = Some(if self.turn {
+                    Piece::BlackPawn
+                } else {
+                    Piece::WhitePawn
+                });
+
+                let direction = if piece == Piece::WhitePawn {
+                    Direction::South
+                } else {
+                    Direction::North
+                };
+                let sq_to_clear = Board::get_square_set(
+                    Board::new_at_index(SquareValue::new(en_passant_sq)).shift(direction),
+                );
+                match self.turn {
+                    true => {
+                        Position::clear_and_set(&mut self.w_pawns, from_sq_value, to_sq_value);
+                        self.b_pawns = self.b_pawns.clear_index(SquareValue::new(sq_to_clear));
+                    }
+                    false => {
+                        Position::clear_and_set(&mut self.b_pawns, from_sq_value, to_sq_value);
+                        self.w_pawns = self.w_pawns.clear_index(SquareValue::new(sq_to_clear));
+                    }
+                }
+            }
+            MoveFlag::KnightPromotion => {
+                self.promote_piece(
+                    from_sq_value,
+                    to_sq_value,
+                    false,
+                    if self.turn {
+                        Piece::WhiteKnight
+                    } else {
+                        Piece::BlackKnight
+                    },
+                );
+            }
+            MoveFlag::BishopPromotion => {
+                self.promote_piece(
+                    from_sq_value,
+                    to_sq_value,
+                    false,
+                    if self.turn {
+                        Piece::WhiteBishop
+                    } else {
+                        Piece::BlackBishop
+                    },
+                );
+            }
+            MoveFlag::RookPromotion => {
+                self.promote_piece(
+                    from_sq_value,
+                    to_sq_value,
+                    false,
+                    if self.turn {
+                        Piece::WhiteRook
+                    } else {
+                        Piece::BlackRook
+                    },
+                );
+            }
+            MoveFlag::QueenPromotion => {
+                self.promote_piece(
+                    from_sq_value,
+                    to_sq_value,
+                    false,
+                    if self.turn {
+                        Piece::WhiteQueen
+                    } else {
+                        Piece::BlackQueen
+                    },
+                );
+            }
+            MoveFlag::KnightPromotionCapture => {
+                piece_captured = self.promote_piece(
+                    from_sq_value,
+                    to_sq_value,
+                    true,
+                    if self.turn {
+                        Piece::WhiteKnight
+                    } else {
+                        Piece::BlackKnight
+                    },
+                );
+            }
+            MoveFlag::BishopPromotionCapture => {
+                piece_captured = self.promote_piece(
+                    from_sq_value,
+                    to_sq_value,
+                    true,
+                    if self.turn {
+                        Piece::WhiteBishop
+                    } else {
+                        Piece::BlackBishop
+                    },
+                );
+            }
+            MoveFlag::RookPromotionCapture => {
+                piece_captured = self.promote_piece(
+                    from_sq_value,
+                    to_sq_value,
+                    true,
+                    if self.turn {
+                        Piece::WhiteRook
+                    } else {
+                        Piece::BlackRook
+                    },
+                );
+            }
+            MoveFlag::QueenPromotionCapture => {
+                piece_captured = self.promote_piece(
+                    from_sq_value,
+                    to_sq_value,
+                    true,
+                    if self.turn {
+                        Piece::WhiteQueen
+                    } else {
+                        Piece::BlackQueen
+                    },
+                );
+            }
+        }
+
+        if !self.turn {
+            self.fullmoves += 1;
+        }
+        self.turn = !self.turn;
+        if move_flag != MoveFlag::DoublePawnPush {
+            self.en_passant = Board::empty_board();
+        }
+
+        match piece {
+            Piece::WhiteKing => {
+                self.castling_rights.rights &=
+                    CastlingRights::BLACK_QUEENSIDE | CastlingRights::BLACK_KINGSIDE;
+            }
+            Piece::BlackKing => {
+                self.castling_rights.rights &=
+                    CastlingRights::WHITE_QUEENSIDE | CastlingRights::WHITE_KINGSIDE;
+            }
+            Piece::WhiteRook => {
+                if from_sq_value.square == Square::A1 {
+                    self.castling_rights.rights &= !CastlingRights::WHITE_QUEENSIDE;
+                } else if from_sq_value.square == Square::H1 {
+                    self.castling_rights.rights &= !CastlingRights::WHITE_KINGSIDE;
+                }
+            }
+            Piece::BlackRook => {
+                if from_sq_value.square == Square::A8 {
+                    self.castling_rights.rights &= !CastlingRights::BLACK_QUEENSIDE;
+                } else if from_sq_value.square == Square::H8 {
+                    self.castling_rights.rights &= !CastlingRights::BLACK_KINGSIDE;
+                }
+            }
+            _ => {}
+        };
+
+        if move_flag.is_capture() {
+            if piece_captured == Some(Piece::WhiteRook) {
+                if to_sq_value.square == Square::H1 {
+                    self.castling_rights.rights &= !CastlingRights::WHITE_KINGSIDE;
+                } else if to_sq_value.square == Square::A1 {
+                    self.castling_rights.rights &= !CastlingRights::WHITE_QUEENSIDE;
+                }
+            } else if piece_captured == Some(Piece::BlackRook) {
+                if to_sq_value.square == Square::H8 {
+                    self.castling_rights.rights &= !CastlingRights::BLACK_KINGSIDE;
+                } else if to_sq_value.square == Square::A8 {
+                    self.castling_rights.rights &= !CastlingRights::BLACK_QUEENSIDE;
+                }
+            }
+        }
+
+        if matches!(piece, Piece::WhitePawn | Piece::BlackPawn) || move_flag.is_capture() {
+            self.halfmoves = 0;
+        } else {
+            self.halfmoves += 1;
+        }
+
+        self.hash = ZobristKeys::update_hash(
+            old_hash,
+            mv,
+            piece,
+            piece_captured,
+            old_castling_rights,
+            old_en_passant_key,
+            self,
+        );
+        self.history.push(self.hash);
+        debug_assert_eq!(self.hash, ZobristKeys::generate_hash(self));
+
+        UndoMove::new(
+            mv,
+            piece_captured,
+            old_castling_rights,
+            old_en_passant,
+            old_halfmoves,
+            old_hash,
+        )
+    }
+
+    pub fn unmake_move(&mut self, undo_move: UndoMove) {
+        self.hash = undo_move.hash;
+        self.en_passant = undo_move.en_passant;
+        self.halfmoves = undo_move.halfmoves;
+        self.history.pop();
+
+        let move_flag: MoveFlag = undo_move.mv.get_flag().unwrap();
+
+        let from = undo_move.mv.get_from_sq();
+        let from_sq_value = SquareValue::new(from);
+
+        let to = undo_move.mv.get_to_sq();
+        let to_sq_value = SquareValue::new(to);
+
+        let piece = if move_flag.is_promotion() {
+            if self.turn {
+                Piece::BlackPawn
+            } else {
+                Piece::WhitePawn
+            }
+        } else {
+            self.piece_at(to_sq_value.value).unwrap()
+        };
+
+        let board_for_piece = self.get_board_for_piece(piece);
+        Position::clear_and_set(board_for_piece, to_sq_value, from_sq_value);
+
+        if move_flag.is_promotion() {
+            let promoted = self.get_board_for_square(to_sq_value);
+            *promoted = promoted.clear_index(to_sq_value);
+        }
+
+        let piece_captured: Option<Piece> = undo_move.captured;
+        if let Some(captured) = piece_captured {
+            let captured_sq = if move_flag == MoveFlag::EnPassantCapture {
+                let index = if self.turn {
+                    to_sq_value.value + 8
+                } else {
+                    to_sq_value.value - 8
+                };
+                SquareValue::to_square(index).get_square()
+            } else {
+                to_sq_value
+            };
+            let board_for_piece = self.get_board_for_piece(captured);
+            *board_for_piece = board_for_piece.set_index(captured_sq);
+        }
+
+        if move_flag == MoveFlag::KingCastle || move_flag == MoveFlag::QueenCastle {
+            let white_moved = !self.turn;
+            let castling_squares =
+                Piece::get_castling_squares(move_flag == MoveFlag::KingCastle, white_moved).0;
+            let rook = if white_moved {
+                Piece::WhiteRook
+            } else {
+                Piece::BlackRook
+            };
+
+            let rook_board = self.get_board_for_piece(rook);
+            Position::clear_and_set(
+                rook_board,
+                SquareValue::new(castling_squares[3]),
+                SquareValue::new(castling_squares[1]),
+            );
+        }
+
+        self.turn = !self.turn;
+        self.castling_rights = undo_move.castling_rights;
+        if !self.turn {
+            self.fullmoves -= 1;
+        }
+    }
+}

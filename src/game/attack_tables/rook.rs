@@ -33,8 +33,8 @@ impl PieceAttacks for RookAttacks {
 }
 
 impl SlidingAttacks for RookAttacks {
-    fn get_directions() -> Vec<Direction> {
-        vec![
+    fn get_directions() -> &'static [Direction] {
+        &[
             Direction::North,
             Direction::East,
             Direction::West,

@@ -74,6 +74,8 @@ impl Move {
 
 #[cfg(test)]
 mod tests {
+    use crate::dto::{move_flag::MoveFlag, square::Square};
+
     use super::*;
 
     fn sq(s: Square) -> SquareValue {

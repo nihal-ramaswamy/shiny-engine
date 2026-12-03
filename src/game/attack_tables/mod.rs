@@ -26,7 +26,7 @@ pub trait PieceAttacks {
 }
 
 pub trait SlidingAttacks {
-    fn get_directions() -> Vec<Direction>;
+    fn get_directions() -> &'static [Direction];
 
     fn slow_attacks(square: Square, blocker: Board) -> Board {
         let mut attack_board = Board::empty_board();
@@ -90,7 +90,8 @@ pub trait SlidingAttacks {
         bit_shifts: usize,
     ) -> bool {
         let mut i = 0;
-        let mut magic_table: [Board; 5000] = [Board::empty_board(); 5000]; // rook needs 4096, bishop needs only 512
+        // 2^12 slots: enough for a rook (12 relevant bits); a bishop uses at most 2^9 of them
+        let mut magic_table: [Board; 4096] = [Board::empty_board(); 4096];
 
         while i < blockers.len() {
             let blocker = blockers[i];

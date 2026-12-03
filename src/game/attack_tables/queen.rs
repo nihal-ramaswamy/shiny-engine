@@ -16,8 +16,8 @@ impl PieceAttacks for QueenAttacks {
 }
 
 impl SlidingAttacks for QueenAttacks {
-    fn get_directions() -> Vec<Direction> {
-        vec![
+    fn get_directions() -> &'static [Direction] {
+        &[
             Direction::North,
             Direction::East,
             Direction::West,

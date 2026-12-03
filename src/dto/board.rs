@@ -4,7 +4,7 @@ use crate::dto::{
     square::{Square, SquareValue},
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Board {
     pub board: u64,
 }
@@ -36,6 +36,12 @@ impl Board {
         }
     }
 
+    pub const fn clear_index(&self, square_value: SquareValue) -> Self {
+        Board {
+            board: self.board & !(1 << square_value.value),
+        }
+    }
+
     pub const fn is_index_set(&self, square_value: SquareValue) -> bool {
         (self.board >> square_value.value) & 1 > 0
     }
@@ -46,7 +52,14 @@ impl Board {
 
     /// Returns lowest bit count set
     pub const fn get_square_set(board: Self) -> Square {
+        if board.board == 0 {
+            return Square::Empty;
+        }
         SquareValue::to_square(board.board.trailing_zeros() as u8)
+    }
+
+    pub fn is_square_empty(board: Self, sq: Square) -> bool {
+        board.board & Board::empty_board().set_index(SquareValue::new(sq)).board == 0
     }
 
     pub const fn is_next_square_out_of_bounds(sq: Square, direction: Direction) -> bool {

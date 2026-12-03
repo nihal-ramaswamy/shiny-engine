@@ -1,5 +1,5 @@
 /// Castling rights stored as 0b0000KQkq.
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct CastlingRights {
     pub rights: u8,
 }
@@ -68,5 +68,23 @@ impl CastlingRights {
             fen.push('-');
         }
         fen
+    }
+
+    pub fn is_king_side_castling_allowed(&self, turn: bool) -> bool {
+        self.rights
+            & match turn {
+                true => CastlingRights::WHITE_KINGSIDE,
+                false => CastlingRights::BLACK_KINGSIDE,
+            }
+            > 0
+    }
+
+    pub fn is_queen_side_castling_allowed(&self, turn: bool) -> bool {
+        self.rights
+            & match turn {
+                true => CastlingRights::WHITE_QUEENSIDE,
+                false => CastlingRights::BLACK_QUEENSIDE,
+            }
+            > 0
     }
 }

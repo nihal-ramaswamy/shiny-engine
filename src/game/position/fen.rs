@@ -2,6 +2,7 @@ use crate::dto::board::Board;
 use crate::dto::castling::CastlingRights;
 use crate::dto::rank::Rank;
 use crate::dto::square::{Square, SquareValue};
+use crate::dto::zobrist::ZobristKeys;
 use crate::game::position::Position;
 use crate::utils::errors::FenError;
 
@@ -115,7 +116,7 @@ impl Position {
             None => 1,
         };
 
-        let pos = Position {
+        let mut pos = Position {
             b_pawns,
             w_pawns,
             w_king,
@@ -134,7 +135,11 @@ impl Position {
             fullmoves,
             halfmoves,
             history: vec![],
+            hash: 0,
         };
+
+        pos.hash = ZobristKeys::generate_hash(&pos);
+        pos.history.push(pos.hash);
 
         pos.pre_search_validation()?;
 

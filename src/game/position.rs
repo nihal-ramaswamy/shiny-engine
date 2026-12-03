@@ -6,6 +6,7 @@ use crate::{
         castling::CastlingRights,
         piece::Piece,
         square::{Square, SquareValue},
+        zobrist::ZobristKeys,
     },
     game::attack_tables::{
         PieceAttacks, bishop::BishopAttacks, king::KingAttacks, knight::KnightAttacks,
@@ -14,32 +15,34 @@ use crate::{
 };
 
 mod fen;
-mod moves;
+mod make_unmake;
+mod move_gen;
 mod validate;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Position {
-    b_pawns: Board,
-    w_pawns: Board,
-    w_king: Board,
-    b_king: Board,
-    w_queen: Board,
-    b_queen: Board,
-    w_bishop: Board,
-    b_bishop: Board,
-    w_rook: Board,
-    b_rook: Board,
-    w_knight: Board,
-    b_knight: Board,
+    pub b_pawns: Board,
+    pub w_pawns: Board,
+    pub w_king: Board,
+    pub b_king: Board,
+    pub w_queen: Board,
+    pub b_queen: Board,
+    pub w_bishop: Board,
+    pub b_bishop: Board,
+    pub w_rook: Board,
+    pub b_rook: Board,
+    pub w_knight: Board,
+    pub b_knight: Board,
 
-    turn: bool,                      // true -> white, false -> black, start = true
-    castling_rights: CastlingRights, // start = all
+    pub turn: bool,                      // true -> white, false -> black, start = true
+    pub castling_rights: CastlingRights, // start = all
 
-    en_passant: Board, // start = 0
-    fullmoves: u32,
-    halfmoves: u32,
+    pub en_passant: Board, // start = 0
+    pub fullmoves: u32,
+    pub halfmoves: u32,
 
-    history: Vec<u64>,
+    pub history: Vec<u64>,
+    pub hash: u64,
 }
 
 // starting position of pieces
@@ -119,7 +122,7 @@ impl Position {
 
 impl Default for Position {
     fn default() -> Self {
-        Self {
+        let mut pos = Self {
             w_pawns: Position::w_pawns_starting_pos(),
             b_pawns: Position::b_pawns_starting_pos(),
             w_king: Position::w_king_starting_pos(),
@@ -138,7 +141,11 @@ impl Default for Position {
             fullmoves: 1,
             halfmoves: 0,
             history: vec![],
-        }
+            hash: 0,
+        };
+        pos.hash = ZobristKeys::generate_hash(&pos);
+        pos.history.push(pos.hash);
+        pos
     }
 }
 
@@ -186,6 +193,28 @@ impl Position {
                     | self.b_rook.board,
             },
         }
+    }
+
+    /// Returns all possible en passant moves. eg: if en passant square e3 is set, can return d4 or f4
+    pub fn is_enpassant_legal(&self, sq_value: SquareValue, turn: bool) -> [Square; 2] {
+        let mut en_passants: [Square; 2] = [Square::Empty; 2];
+        let mut temp = Board {
+            board: PawnAttacks::attacks(sq_value, Board::empty_board(), !turn).board
+                & match turn {
+                    true => self.w_pawns,
+                    false => self.b_pawns,
+                }
+                .board,
+        };
+        let mut i = 0;
+        while temp.board > 0 {
+            let sq = Board::get_square_set(temp);
+            en_passants[i] = sq;
+            i += 1;
+            temp.board ^= Board::new_at_index(SquareValue::new(sq)).board;
+        }
+
+        en_passants
     }
 
     /// Returns true if `square` is attacked by white (turn = true) or black (turn = false).

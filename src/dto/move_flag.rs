@@ -77,23 +77,9 @@ impl MoveFlag {
         }
     }
 
+    /// Every capture has bit 2 set
     pub fn is_capture(&self) -> bool {
-        match self {
-            MoveFlag::QuietMove
-            | MoveFlag::DoublePawnPush
-            | MoveFlag::KingCastle
-            | MoveFlag::QueenCastle
-            | MoveFlag::KnightPromotion
-            | MoveFlag::BishopPromotion
-            | MoveFlag::RookPromotion
-            | MoveFlag::QueenPromotion => false,
-            MoveFlag::Capture
-            | MoveFlag::EnPassantCapture
-            | MoveFlag::KnightPromotionCapture
-            | MoveFlag::BishopPromotionCapture
-            | MoveFlag::RookPromotionCapture
-            | MoveFlag::QueenPromotionCapture => true,
-        }
+        self.get_code() & 0b0100 != 0
     }
 
     pub fn promotion_piece(&self, turn: bool) -> Option<Piece> {
@@ -192,14 +178,42 @@ mod tests {
     #[test]
     fn promotion_piece() {
         let cases = [
-            (MoveFlag::KnightPromotion, Piece::WhiteKnight, Piece::BlackKnight),
-            (MoveFlag::BishopPromotion, Piece::WhiteBishop, Piece::BlackBishop),
+            (
+                MoveFlag::KnightPromotion,
+                Piece::WhiteKnight,
+                Piece::BlackKnight,
+            ),
+            (
+                MoveFlag::BishopPromotion,
+                Piece::WhiteBishop,
+                Piece::BlackBishop,
+            ),
             (MoveFlag::RookPromotion, Piece::WhiteRook, Piece::BlackRook),
-            (MoveFlag::QueenPromotion, Piece::WhiteQueen, Piece::BlackQueen),
-            (MoveFlag::KnightPromotionCapture, Piece::WhiteKnight, Piece::BlackKnight),
-            (MoveFlag::BishopPromotionCapture, Piece::WhiteBishop, Piece::BlackBishop),
-            (MoveFlag::RookPromotionCapture, Piece::WhiteRook, Piece::BlackRook),
-            (MoveFlag::QueenPromotionCapture, Piece::WhiteQueen, Piece::BlackQueen),
+            (
+                MoveFlag::QueenPromotion,
+                Piece::WhiteQueen,
+                Piece::BlackQueen,
+            ),
+            (
+                MoveFlag::KnightPromotionCapture,
+                Piece::WhiteKnight,
+                Piece::BlackKnight,
+            ),
+            (
+                MoveFlag::BishopPromotionCapture,
+                Piece::WhiteBishop,
+                Piece::BlackBishop,
+            ),
+            (
+                MoveFlag::RookPromotionCapture,
+                Piece::WhiteRook,
+                Piece::BlackRook,
+            ),
+            (
+                MoveFlag::QueenPromotionCapture,
+                Piece::WhiteQueen,
+                Piece::BlackQueen,
+            ),
         ];
         for (flag, white, black) in cases {
             assert_eq!(flag.promotion_piece(true), Some(white), "{flag:?} white");

@@ -1,8 +1,7 @@
 use crate::{
     dto::{
+        board::Board,
         castling::CastlingRights,
-        file::File,
-        rank::Rank,
         square::{Square, SquareValue},
     },
     game::position::Position,
@@ -16,6 +15,7 @@ impl Position {
     ///    e6 -> black pawn on e5), and the ep square is empty
     /// 4. Castling rights match the board: K -> king e1 + rook h1, Q -> king e1 + rook a1,
     ///    k -> king e8 + rook h8, q -> king e8 + rook a8
+    /// 5. The side not to move is not in check
     pub fn pre_search_validation(&self) -> Result<(), FenError> {
         // Exactly one king per side
         if self.w_king.board.count_ones() != 1 || self.b_king.board.count_ones() != 1 {
@@ -114,6 +114,16 @@ impl Position {
             }
         }
 
+        // Side not to move is not in check
+        let king_sq = match !self.turn {
+            true => Board::get_square_set(self.w_king),
+            false => Board::get_square_set(self.b_king),
+        };
+
+        if self.is_square_attacked(king_sq, self.turn) {
+            return Err(PositionError::SideNotToMoveInCheck(!self.turn).into());
+        }
+
         Ok(())
     }
 }
@@ -124,7 +134,7 @@ mod tests {
 
     /// Parses and validates through from_fen (the validation runs at its end).
     fn parse(fen: &str) -> Result<Position, FenError> {
-        Position::default().from_fen(fen)
+        Position::from_fen(fen)
     }
 
     fn parse_ok(fen: &str) -> Position {
@@ -186,7 +196,11 @@ mod tests {
             ("3kk3/8/8/8/8/8/8/3KK3 w - - 0 1", 2, 2),
         ];
         for (fen, white, black) in cases {
-            assert_eq!(invalid(fen), PositionError::KingCount { white, black }, "{fen}");
+            assert_eq!(
+                invalid(fen),
+                PositionError::KingCount { white, black },
+                "{fen}"
+            );
         }
     }
 
@@ -324,7 +338,11 @@ mod tests {
             ("4k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", 'q'), // no rook a8
         ];
         for (fen, right) in cases {
-            assert_eq!(invalid(fen), PositionError::CastlingMismatch(right), "{fen}");
+            assert_eq!(
+                invalid(fen),
+                PositionError::CastlingMismatch(right),
+                "{fen}"
+            );
         }
     }
 
@@ -354,6 +372,61 @@ mod tests {
         );
     }
 
+    // ---------- side not to move is not in check ----------
+
+    #[test]
+    fn side_not_to_move_in_check_is_rejected() {
+        // white to move, but black's king on e8 is already in check from the rook
+        assert_eq!(
+            invalid("4k3/8/8/8/8/8/8/4RK2 w - - 0 1"),
+            PositionError::SideNotToMoveInCheck(false)
+        );
+        // black to move, but white's king on e1 is already in check from the knight
+        assert_eq!(
+            invalid("4k3/8/8/8/8/5n2/8/4K3 b - - 0 1"),
+            PositionError::SideNotToMoveInCheck(true)
+        );
+    }
+
+    #[test]
+    fn side_to_move_in_check_is_fine() {
+        // same positions, other side to move: being in check on your own turn is legal
+        parse_ok("4k3/8/8/8/8/8/8/4RK2 b - - 0 1");
+        parse_ok("4k3/8/8/8/8/5n2/8/4K3 w - - 0 1");
+    }
+
+    #[test]
+    fn side_not_to_move_in_check_by_each_piece() {
+        let cases = [
+            ("4k3/3P4/8/8/8/8/8/4K3 w - - 0 1", false), // pawn
+            ("4k3/8/8/8/8/8/3p4/4K3 b - - 0 1", true),  // pawn
+            ("4k3/8/5N2/8/8/8/8/4K3 w - - 0 1", false), // knight
+            ("4k3/8/8/b7/8/8/8/4K3 b - - 0 1", true),   // bishop
+            ("4k3/8/8/8/8/8/8/r3K3 b - - 0 1", true),   // rook
+            ("4k3/8/8/7Q/8/8/8/4K3 w - - 0 1", false),  // queen
+            ("8/8/8/3kK3/8/8/8/8 w - - 0 1", false),    // king next to king
+            ("8/8/8/3kK3/8/8/8/8 b - - 0 1", true),     // king next to king
+        ];
+        for (fen, colour_in_check) in cases {
+            assert_eq!(
+                invalid(fen),
+                PositionError::SideNotToMoveInCheck(colour_in_check),
+                "{fen}"
+            );
+        }
+    }
+
+    #[test]
+    fn blocked_check_is_not_check() {
+        // the e7 pawn stands between the rook and black's king
+        parse_ok("4k3/4p3/8/8/8/8/8/4RK2 w - - 0 1");
+        // the c3 pawn stands between the bishop and white's king
+        parse_ok("4k3/8/8/b7/8/2P5/8/4K3 b - - 0 1");
+        // black's own pieces around its king do not count as check
+        parse_ok("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+        parse_ok("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1");
+    }
+
     // ---------- order of checks ----------
 
     #[test]
@@ -367,6 +440,11 @@ mod tests {
         assert_eq!(
             invalid("4k3/8/8/8/8/8/8/4K3 w KQkq - 0 1"),
             PositionError::CastlingMismatch('K')
+        );
+        // the a8 rook also gives check, but the castling check runs first
+        assert_eq!(
+            invalid("R3k3/8/8/8/8/8/8/4K3 w q - 0 1"),
+            PositionError::CastlingMismatch('q')
         );
     }
 }
