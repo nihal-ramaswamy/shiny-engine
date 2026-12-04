@@ -2,14 +2,14 @@ use std::sync::LazyLock;
 
 use crate::{
     dto::{board::Board, direction::Direction, square::SquareValue},
-    game::attack_tables::{PieceAttacks, SlidingAttacks},
+    game::attack_tables::{MagicTable, PieceAttacks, SlidingAttacks},
 };
 
 const BISHOP_REQUIRED_BITS: usize = 9;
 const BISHOP_MAGIC_SIZE: usize = 1 << BISHOP_REQUIRED_BITS;
 const BISHOP_BIT_SHIFTS: usize = 64 - BISHOP_REQUIRED_BITS;
 
-static BISHOP_ATTACKS: LazyLock<Vec<Vec<Board>>> = LazyLock::new(|| {
+static BISHOP_ATTACKS: LazyLock<MagicTable> = LazyLock::new(|| {
     BishopAttacks::generate_attack_table(
         &BISHOP_MASK,
         &BISHOP_MAGICS,
@@ -31,14 +31,7 @@ impl BishopAttacks {
 
 impl PieceAttacks for BishopAttacks {
     fn attacks(sq: SquareValue, occupancy: Board, _turn: bool) -> Board {
-        let index = BishopAttacks::get_index(
-            sq,
-            occupancy,
-            &BISHOP_MASK,
-            &BISHOP_MAGICS,
-            BISHOP_BIT_SHIFTS,
-        );
-        BISHOP_ATTACKS[sq.value as usize][index]
+        BISHOP_ATTACKS.lookup(sq.value as usize, occupancy)
     }
 }
 
@@ -177,12 +170,10 @@ mod tests {
 
     #[test]
     fn table_shape() {
-        assert_eq!(BISHOP_ATTACKS.len(), 64);
-        assert!(
-            BISHOP_ATTACKS
-                .iter()
-                .all(|row| row.len() == BISHOP_MAGIC_SIZE)
-        );
+        assert_eq!(BISHOP_ATTACKS.size, BISHOP_MAGIC_SIZE);
+        assert_eq!(BISHOP_ATTACKS.attacks.len(), 64 * BISHOP_MAGIC_SIZE);
+        assert_eq!(BISHOP_ATTACKS.masks, *BISHOP_MASK);
+        assert_eq!(BISHOP_ATTACKS.magics, *BISHOP_MAGICS);
     }
 
     #[test]

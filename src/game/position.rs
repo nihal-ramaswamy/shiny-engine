@@ -43,6 +43,8 @@ pub struct Position {
 
     pub history: Vec<u64>,
     pub hash: u64,
+
+    pieces_on_board: [Piece; 64],
 }
 
 // starting position of pieces
@@ -142,7 +144,9 @@ impl Default for Position {
             halfmoves: 0,
             history: vec![],
             hash: 0,
+            pieces_on_board: [Piece::Empty; 64],
         };
+        pos.pieces_on_board = pos.read_pieces_on_board();
         pos.hash = ZobristKeys::generate_hash(&pos);
         pos.history.push(pos.hash);
         pos
@@ -151,27 +155,37 @@ impl Default for Position {
 
 // piece lookup
 impl Position {
-    /// Returns the piece on `square` (0 = a1 … 63 = h8), or `None` if it is empty.
-    pub fn piece_at(&self, square: u8) -> Option<Piece> {
-        let mask = 1u64 << square;
-        let pieces = [
-            (&self.w_pawns, Piece::WhitePawn),
-            (&self.w_knight, Piece::WhiteKnight),
-            (&self.w_bishop, Piece::WhiteBishop),
-            (&self.w_rook, Piece::WhiteRook),
-            (&self.w_queen, Piece::WhiteQueen),
-            (&self.w_king, Piece::WhiteKing),
-            (&self.b_pawns, Piece::BlackPawn),
-            (&self.b_knight, Piece::BlackKnight),
-            (&self.b_bishop, Piece::BlackBishop),
-            (&self.b_rook, Piece::BlackRook),
-            (&self.b_queen, Piece::BlackQueen),
-            (&self.b_king, Piece::BlackKing),
-        ];
-        pieces
-            .iter()
-            .find(|(board, _)| board.board & mask != 0)
-            .map(|(_, piece)| *piece)
+    /// Returns the piece on `square` (0 = a1 … 63 = h8)
+    pub fn piece_at(&self, square: u8) -> Piece {
+        self.pieces_on_board[square as usize]
+    }
+
+    fn read_pieces_on_board(&self) -> [Piece; 64] {
+        let mut pieces_on_board = [Piece::Empty; 64];
+
+        let mut set_piece = |b: Board, piece_type: Piece| {
+            let mut temp = b;
+            while temp.board > 0 {
+                let sq_value = SquareValue::new(Board::get_square_set(temp));
+                temp = temp.clear_index(sq_value);
+                pieces_on_board[sq_value.value as usize] = piece_type;
+            }
+        };
+
+        set_piece(self.w_pawns, Piece::WhitePawn);
+        set_piece(self.w_bishop, Piece::WhiteBishop);
+        set_piece(self.w_rook, Piece::WhiteRook);
+        set_piece(self.w_knight, Piece::WhiteKnight);
+        set_piece(self.w_queen, Piece::WhiteQueen);
+        set_piece(self.w_king, Piece::WhiteKing);
+        set_piece(self.b_pawns, Piece::BlackPawn);
+        set_piece(self.b_bishop, Piece::BlackBishop);
+        set_piece(self.b_rook, Piece::BlackRook);
+        set_piece(self.b_knight, Piece::BlackKnight);
+        set_piece(self.b_queen, Piece::BlackQueen);
+        set_piece(self.b_king, Piece::BlackKing);
+
+        pieces_on_board
     }
 
     pub fn get_occupancy(&self, turn: bool) -> Board {
@@ -193,6 +207,11 @@ impl Position {
                     | self.b_rook.board,
             },
         }
+    }
+
+    pub fn in_check(&self) -> bool {
+        let king = if self.turn { self.w_king } else { self.b_king };
+        self.is_square_attacked(Board::get_square_set(king), !self.turn)
     }
 
     /// Returns all possible en passant moves. eg: if en passant square e3 is set, can return d4 or f4
@@ -279,12 +298,11 @@ impl fmt::Display for Position {
         for rank in (0..8u8).rev() {
             write!(f, "{} | ", rank + 1)?;
             for file in 0..8u8 {
-                write!(
-                    f,
-                    "{} ",
-                    self.piece_at(rank * 8 + file)
-                        .map_or('.', |piece| piece.to_char())
-                )?;
+                let symbol = match self.piece_at(rank * 8 + file) {
+                    Piece::Empty => '.',
+                    piece => piece.to_char(),
+                };
+                write!(f, "{symbol} ")?;
             }
             writeln!(f, "|")?;
         }

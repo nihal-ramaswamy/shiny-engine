@@ -21,6 +21,27 @@ pub fn init() {
     bishop::BishopAttacks::init();
 }
 
+/// Everything a magic lookup needs, kept together so a lookup reads one static
+/// (one LazyLock check) and one flat array (one pointer to follow).
+pub struct MagicTable {
+    masks: [Board; 64],
+    magics: [u64; 64],
+    shift: usize,
+    /// Entries per square (2^relevant bits)
+    size: usize,
+    /// 64 * size entries; square `sq` uses `attacks[sq * size..(sq + 1) * size]`
+    attacks: Box<[Board]>,
+}
+
+impl MagicTable {
+    #[inline]
+    pub fn lookup(&self, sq: usize, occupancy: Board) -> Board {
+        let index = ((occupancy.board & self.masks[sq].board).wrapping_mul(self.magics[sq])
+            >> self.shift) as usize;
+        self.attacks[sq * self.size + index]
+    }
+}
+
 pub trait PieceAttacks {
     fn attacks(sq: SquareValue, occupancy: Board, turn: bool) -> Board;
 }
@@ -194,36 +215,36 @@ pub trait SlidingAttacks {
         masks
     }
 
+    /// Builds the lookup table for one slider: for every square and every blocker
+    /// pattern on its mask, the attacks stored at that pattern's magic index.
     fn generate_attack_table(
         mask: &[Board; 64],
         magics: &[u64; 64],
         magic_size: usize,
         bit_shifts: usize,
-    ) -> Vec<Vec<Board>> {
-        let mut attack_table = vec![vec![Board::empty_board(); magic_size]; 64];
+    ) -> MagicTable {
+        // one flat array: the entries for square `sq` start at `sq * magic_size`
+        let mut attacks = vec![Board::empty_board(); 64 * magic_size];
 
         for sq in 0..64usize {
-            let mask = mask[sq];
-
             // 1. every blocker pattern for this square
-            let blockers: Vec<Board> = Self::generate_subsets(mask);
+            let blockers: Vec<Board> = Self::generate_subsets(mask[sq]);
 
-            // 2. the correct answer for each pattern
+            // 2. the correct answer for each pattern, stored at its magic index
             let square = SquareValue::to_square(sq as u8);
-            let attacks: Vec<Board> = blockers
-                .iter()
-                .map(|&b| Self::slow_attacks(square, b))
-                .collect();
-
-            let magic = magics[sq];
-
-            for (blocker, attack) in blockers.iter().zip(&attacks) {
-                let index = (blocker.board.wrapping_mul(magic) >> bit_shifts) as usize;
-                attack_table[sq][index] = *attack;
+            for blocker in blockers {
+                let index = (blocker.board.wrapping_mul(magics[sq]) >> bit_shifts) as usize;
+                attacks[sq * magic_size + index] = Self::slow_attacks(square, blocker);
             }
         }
 
-        attack_table
+        MagicTable {
+            masks: *mask,
+            magics: *magics,
+            shift: bit_shifts,
+            size: magic_size,
+            attacks: attacks.into_boxed_slice(),
+        }
     }
 }
 

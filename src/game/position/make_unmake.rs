@@ -14,8 +14,11 @@ use crate::{
 };
 
 impl Position {
-    fn clear_and_set(board: &mut Board, from: SquareValue, to: SquareValue) {
+    fn clear_and_set(&mut self, from: SquareValue, to: SquareValue, piece_type: Piece) {
+        let board = self.get_board_for_piece(piece_type);
         *board = board.clear_index(from).set_index(to);
+        self.pieces_on_board[from.value as usize] = Piece::Empty;
+        self.pieces_on_board[to.value as usize] = piece_type;
     }
 
     fn get_board_for_piece(&mut self, piece: Piece) -> &mut Board {
@@ -32,6 +35,7 @@ impl Position {
             Piece::BlackRook => &mut self.b_rook,
             Piece::BlackQueen => &mut self.b_queen,
             Piece::BlackKing => &mut self.b_king,
+            Piece::Empty => panic!("No board found for empty square"),
         }
     }
 
@@ -41,8 +45,8 @@ impl Position {
         to_sq_value: SquareValue,
         is_capture: bool,
         promoted_piece: Piece,
-    ) -> Option<Piece> {
-        let mut captured = None;
+    ) -> Piece {
+        let mut captured = Piece::Empty;
         if is_capture {
             captured = self.piece_at(to_sq_value.value);
             let captured_board = self.get_board_for_square(to_sq_value);
@@ -51,32 +55,18 @@ impl Position {
 
         let pawns = self.get_board_for_square(from_sq_value);
         *pawns = pawns.clear_index(from_sq_value);
+        self.pieces_on_board[from_sq_value.value as usize] = Piece::Empty;
 
         let promoted_board = self.get_board_for_piece(promoted_piece);
         *promoted_board = promoted_board.set_index(to_sq_value);
+        self.pieces_on_board[to_sq_value.value as usize] = promoted_piece;
 
         captured
     }
 
     fn get_board_for_square(&mut self, sq_value: SquareValue) -> &mut Board {
         let piece = self.piece_at(sq_value.value);
-
-        match piece {
-            Some(Piece::WhitePawn) => &mut self.w_pawns,
-            Some(Piece::WhiteBishop) => &mut self.w_bishop,
-            Some(Piece::WhiteKing) => &mut self.w_king,
-            Some(Piece::WhiteKnight) => &mut self.w_knight,
-            Some(Piece::WhiteQueen) => &mut self.w_queen,
-            Some(Piece::WhiteRook) => &mut self.w_rook,
-
-            Some(Piece::BlackPawn) => &mut self.b_pawns,
-            Some(Piece::BlackBishop) => &mut self.b_bishop,
-            Some(Piece::BlackKing) => &mut self.b_king,
-            Some(Piece::BlackKnight) => &mut self.b_knight,
-            Some(Piece::BlackQueen) => &mut self.b_queen,
-            Some(Piece::BlackRook) => &mut self.b_rook,
-            None => panic!("No piece found"),
-        }
+        self.get_board_for_piece(piece)
     }
 
     pub fn make_move(&mut self, mv: Move) -> UndoMove {
@@ -94,86 +84,87 @@ impl Position {
         let to = mv.get_to_sq();
         let to_sq_value = SquareValue::new(to);
 
-        let piece = self.piece_at(from_sq_value.value).unwrap();
+        let piece = self.piece_at(from_sq_value.value);
 
-        let mut piece_captured: Option<Piece> = None;
+        let mut piece_captured = Piece::Empty;
 
         match move_flag {
             MoveFlag::QuietMove => match piece {
                 Piece::WhitePawn => {
-                    Position::clear_and_set(&mut self.w_pawns, from_sq_value, to_sq_value)
+                    self.clear_and_set(from_sq_value, to_sq_value, Piece::WhitePawn)
                 }
                 Piece::WhiteBishop => {
-                    Position::clear_and_set(&mut self.w_bishop, from_sq_value, to_sq_value)
+                    self.clear_and_set(from_sq_value, to_sq_value, Piece::WhiteBishop)
                 }
                 Piece::WhiteKing => {
-                    Position::clear_and_set(&mut self.w_king, from_sq_value, to_sq_value)
+                    self.clear_and_set(from_sq_value, to_sq_value, Piece::WhiteKing)
                 }
                 Piece::WhiteKnight => {
-                    Position::clear_and_set(&mut self.w_knight, from_sq_value, to_sq_value)
+                    self.clear_and_set(from_sq_value, to_sq_value, Piece::WhiteKnight)
                 }
                 Piece::WhiteQueen => {
-                    Position::clear_and_set(&mut self.w_queen, from_sq_value, to_sq_value)
+                    self.clear_and_set(from_sq_value, to_sq_value, Piece::WhiteQueen)
                 }
                 Piece::WhiteRook => {
-                    Position::clear_and_set(&mut self.w_rook, from_sq_value, to_sq_value)
+                    self.clear_and_set(from_sq_value, to_sq_value, Piece::WhiteRook)
                 }
 
                 Piece::BlackPawn => {
-                    Position::clear_and_set(&mut self.b_pawns, from_sq_value, to_sq_value)
+                    self.clear_and_set(from_sq_value, to_sq_value, Piece::BlackPawn)
                 }
                 Piece::BlackBishop => {
-                    Position::clear_and_set(&mut self.b_bishop, from_sq_value, to_sq_value)
+                    self.clear_and_set(from_sq_value, to_sq_value, Piece::BlackBishop)
                 }
                 Piece::BlackKing => {
-                    Position::clear_and_set(&mut self.b_king, from_sq_value, to_sq_value)
+                    self.clear_and_set(from_sq_value, to_sq_value, Piece::BlackKing)
                 }
                 Piece::BlackKnight => {
-                    Position::clear_and_set(&mut self.b_knight, from_sq_value, to_sq_value)
+                    self.clear_and_set(from_sq_value, to_sq_value, Piece::BlackKnight)
                 }
                 Piece::BlackQueen => {
-                    Position::clear_and_set(&mut self.b_queen, from_sq_value, to_sq_value)
+                    self.clear_and_set(from_sq_value, to_sq_value, Piece::BlackQueen)
                 }
                 Piece::BlackRook => {
-                    Position::clear_and_set(&mut self.b_rook, from_sq_value, to_sq_value)
+                    self.clear_and_set(from_sq_value, to_sq_value, Piece::BlackRook)
                 }
+                _ => {}
             },
             MoveFlag::DoublePawnPush => {
                 self.en_passant = Board::new_at_index(
                     SquareValue::to_square((from_sq_value.value + to_sq_value.value) >> 1)
                         .get_square(),
                 );
-                Position::clear_and_set(
-                    self.get_board_for_square(from_sq_value),
+                self.clear_and_set(
                     from_sq_value,
                     to_sq_value,
+                    self.piece_at(from_sq_value.value),
                 );
             }
             MoveFlag::KingCastle => match piece {
                 Piece::WhiteKing => {
                     let castling_squares = Piece::get_castling_squares(true, true).0;
-                    Position::clear_and_set(
-                        &mut self.w_king,
+                    self.clear_and_set(
                         SquareValue::new(castling_squares[0]),
                         SquareValue::new(castling_squares[2]),
+                        Piece::WhiteKing,
                     );
-                    Position::clear_and_set(
-                        &mut self.w_rook,
+                    self.clear_and_set(
                         SquareValue::new(castling_squares[1]),
                         SquareValue::new(castling_squares[3]),
+                        Piece::WhiteRook,
                     );
                 }
                 Piece::BlackKing => {
                     let castling_squares = Piece::get_castling_squares(true, false).0;
-                    Position::clear_and_set(
-                        &mut self.b_king,
+                    self.clear_and_set(
                         SquareValue::new(castling_squares[0]),
                         SquareValue::new(castling_squares[2]),
+                        Piece::BlackKing,
                     );
-                    Position::clear_and_set(
-                        &mut self.b_rook,
+                    self.clear_and_set(
                         SquareValue::new(castling_squares[1]),
                         SquareValue::new(castling_squares[3]),
+                        Piece::BlackRook,
                     );
                 }
                 _ => {}
@@ -181,28 +172,28 @@ impl Position {
             MoveFlag::QueenCastle => match piece {
                 Piece::WhiteKing => {
                     let castling_squares = Piece::get_castling_squares(false, true).0;
-                    Position::clear_and_set(
-                        &mut self.w_king,
+                    self.clear_and_set(
                         SquareValue::new(castling_squares[0]),
                         SquareValue::new(castling_squares[2]),
+                        Piece::WhiteKing,
                     );
-                    Position::clear_and_set(
-                        &mut self.w_rook,
+                    self.clear_and_set(
                         SquareValue::new(castling_squares[1]),
                         SquareValue::new(castling_squares[3]),
+                        Piece::WhiteRook,
                     );
                 }
                 Piece::BlackKing => {
                     let castling_squares = Piece::get_castling_squares(false, false).0;
-                    Position::clear_and_set(
-                        &mut self.b_king,
+                    self.clear_and_set(
                         SquareValue::new(castling_squares[0]),
                         SquareValue::new(castling_squares[2]),
+                        Piece::BlackKing,
                     );
-                    Position::clear_and_set(
-                        &mut self.b_rook,
+                    self.clear_and_set(
                         SquareValue::new(castling_squares[1]),
                         SquareValue::new(castling_squares[3]),
+                        Piece::BlackRook,
                     );
                 }
                 _ => {}
@@ -211,17 +202,21 @@ impl Position {
                 piece_captured = self.piece_at(to_sq_value.value);
                 let captured_board = self.get_board_for_square(to_sq_value);
                 *captured_board = captured_board.clear_index(to_sq_value);
+                self.pieces_on_board[to_sq_value.value as usize] = Piece::Empty;
 
-                let attack_board = self.get_board_for_square(from_sq_value);
-                Position::clear_and_set(attack_board, from_sq_value, to_sq_value);
+                self.clear_and_set(
+                    from_sq_value,
+                    to_sq_value,
+                    self.piece_at(from_sq_value.value),
+                );
             }
             MoveFlag::EnPassantCapture => {
                 let en_passant_sq = Board::get_square_set(self.en_passant);
-                piece_captured = Some(if self.turn {
+                piece_captured = if self.turn {
                     Piece::BlackPawn
                 } else {
                     Piece::WhitePawn
-                });
+                };
 
                 let direction = if piece == Piece::WhitePawn {
                     Direction::South
@@ -233,12 +228,16 @@ impl Position {
                 );
                 match self.turn {
                     true => {
-                        Position::clear_and_set(&mut self.w_pawns, from_sq_value, to_sq_value);
+                        self.clear_and_set(from_sq_value, to_sq_value, Piece::WhitePawn);
                         self.b_pawns = self.b_pawns.clear_index(SquareValue::new(sq_to_clear));
+                        self.pieces_on_board[SquareValue::new(sq_to_clear).value as usize] =
+                            Piece::Empty;
                     }
                     false => {
-                        Position::clear_and_set(&mut self.b_pawns, from_sq_value, to_sq_value);
+                        self.clear_and_set(from_sq_value, to_sq_value, Piece::BlackPawn);
                         self.w_pawns = self.w_pawns.clear_index(SquareValue::new(sq_to_clear));
+                        self.pieces_on_board[SquareValue::new(sq_to_clear).value as usize] =
+                            Piece::Empty;
                     }
                 }
             }
@@ -375,13 +374,13 @@ impl Position {
         };
 
         if move_flag.is_capture() {
-            if piece_captured == Some(Piece::WhiteRook) {
+            if piece_captured == Piece::WhiteRook {
                 if to_sq_value.square == Square::H1 {
                     self.castling_rights.rights &= !CastlingRights::WHITE_KINGSIDE;
                 } else if to_sq_value.square == Square::A1 {
                     self.castling_rights.rights &= !CastlingRights::WHITE_QUEENSIDE;
                 }
-            } else if piece_captured == Some(Piece::BlackRook) {
+            } else if piece_captured == Piece::BlackRook {
                 if to_sq_value.square == Square::H8 {
                     self.castling_rights.rights &= !CastlingRights::BLACK_KINGSIDE;
                 } else if to_sq_value.square == Square::A8 {
@@ -432,26 +431,25 @@ impl Position {
         let to = undo_move.mv.get_to_sq();
         let to_sq_value = SquareValue::new(to);
 
-        let piece = if move_flag.is_promotion() {
-            if self.turn {
-                Piece::BlackPawn
-            } else {
-                Piece::WhitePawn
-            }
-        } else {
-            self.piece_at(to_sq_value.value).unwrap()
-        };
-
-        let board_for_piece = self.get_board_for_piece(piece);
-        Position::clear_and_set(board_for_piece, to_sq_value, from_sq_value);
-
         if move_flag.is_promotion() {
             let promoted = self.get_board_for_square(to_sq_value);
             *promoted = promoted.clear_index(to_sq_value);
+            self.pieces_on_board[to_sq_value.value as usize] = Piece::Empty;
+
+            let pawn = if self.turn {
+                Piece::BlackPawn
+            } else {
+                Piece::WhitePawn
+            };
+            let pawns = self.get_board_for_piece(pawn);
+            *pawns = pawns.set_index(from_sq_value);
+            self.pieces_on_board[from_sq_value.value as usize] = pawn;
+        } else {
+            self.clear_and_set(to_sq_value, from_sq_value, self.piece_at(to_sq_value.value));
         }
 
-        let piece_captured: Option<Piece> = undo_move.captured;
-        if let Some(captured) = piece_captured {
+        let piece_captured: Piece = undo_move.captured;
+        if piece_captured != Piece::Empty {
             let captured_sq = if move_flag == MoveFlag::EnPassantCapture {
                 let index = if self.turn {
                     to_sq_value.value + 8
@@ -462,8 +460,9 @@ impl Position {
             } else {
                 to_sq_value
             };
-            let board_for_piece = self.get_board_for_piece(captured);
+            let board_for_piece = self.get_board_for_piece(piece_captured);
             *board_for_piece = board_for_piece.set_index(captured_sq);
+            self.pieces_on_board[captured_sq.value as usize] = piece_captured;
         }
 
         if move_flag == MoveFlag::KingCastle || move_flag == MoveFlag::QueenCastle {
@@ -476,11 +475,10 @@ impl Position {
                 Piece::BlackRook
             };
 
-            let rook_board = self.get_board_for_piece(rook);
-            Position::clear_and_set(
-                rook_board,
+            self.clear_and_set(
                 SquareValue::new(castling_squares[3]),
                 SquareValue::new(castling_squares[1]),
+                rook,
             );
         }
 

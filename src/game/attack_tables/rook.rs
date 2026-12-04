@@ -2,14 +2,14 @@ use std::sync::LazyLock;
 
 use crate::{
     dto::{board::Board, direction::Direction, square::SquareValue},
-    game::attack_tables::{PieceAttacks, SlidingAttacks},
+    game::attack_tables::{MagicTable, PieceAttacks, SlidingAttacks},
 };
 
 const ROOK_REQUIRED_BITS: usize = 12;
 const ROOK_MAGIC_SIZE: usize = 1 << ROOK_REQUIRED_BITS;
 const ROOK_BIT_SHIFTS: usize = 64 - ROOK_REQUIRED_BITS;
 
-static ROOK_ATTACKS: LazyLock<Vec<Vec<Board>>> = LazyLock::new(|| {
+static ROOK_ATTACKS: LazyLock<MagicTable> = LazyLock::new(|| {
     RookAttacks::generate_attack_table(&ROOK_MASK, &ROOK_MAGICS, ROOK_MAGIC_SIZE, ROOK_BIT_SHIFTS)
 });
 static ROOK_MAGICS: LazyLock<[u64; 64]> =
@@ -26,9 +26,7 @@ impl RookAttacks {
 
 impl PieceAttacks for RookAttacks {
     fn attacks(sq: SquareValue, occupancy: Board, _turn: bool) -> Board {
-        let index =
-            RookAttacks::get_index(sq, occupancy, &ROOK_MASK, &ROOK_MAGICS, ROOK_BIT_SHIFTS);
-        ROOK_ATTACKS[sq.value as usize][index]
+        ROOK_ATTACKS.lookup(sq.value as usize, occupancy)
     }
 }
 
@@ -171,8 +169,10 @@ mod tests {
 
     #[test]
     fn table_shape() {
-        assert_eq!(ROOK_ATTACKS.len(), 64);
-        assert!(ROOK_ATTACKS.iter().all(|row| row.len() == ROOK_MAGIC_SIZE));
+        assert_eq!(ROOK_ATTACKS.size, ROOK_MAGIC_SIZE);
+        assert_eq!(ROOK_ATTACKS.attacks.len(), 64 * ROOK_MAGIC_SIZE);
+        assert_eq!(ROOK_ATTACKS.masks, *ROOK_MASK);
+        assert_eq!(ROOK_ATTACKS.magics, *ROOK_MAGICS);
     }
 
     #[test]

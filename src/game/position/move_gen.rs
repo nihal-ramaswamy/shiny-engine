@@ -3,6 +3,7 @@ use crate::{
         board::Board,
         direction::Direction,
         move_flag::MoveFlag,
+        move_list::MoveList,
         moves::Move,
         piece::Piece,
         square::{Square, SquareValue},
@@ -17,14 +18,14 @@ use crate::{
 };
 
 impl Position {
+    /// Pushes the moves of every piece in `piece_placement` onto `moves`.
     fn get_pseudo_legal_moves_for_piece<T: PieceAttacks>(
+        moves: &mut MoveList,
         mut piece_placement: Board,
         all_occupancy: Board,
         opp_occupancy: Board,
         turn: bool,
-    ) -> Vec<Move> {
-        let mut moves: Vec<Move> = vec![];
-
+    ) {
         while piece_placement.board != 0 {
             let sq = Board::get_square_set(piece_placement);
             let sq_value = SquareValue::new(sq);
@@ -54,12 +55,10 @@ impl Position {
 
             piece_placement.board ^= Board::new_at_index(sq_value).board;
         }
-
-        moves
     }
 
-    pub fn get_pseudo_legal_moves(&self, turn: bool) -> Vec<Move> {
-        let mut pseudo_legal_moves: Vec<Move> = vec![];
+    pub fn get_pseudo_legal_moves(&self, turn: bool) -> MoveList {
+        let mut pseudo_legal_moves = MoveList::new();
         let turn_occupancy = self.get_occupancy(turn);
         let opp_occupancy = self.get_occupancy(!turn);
         let all_occupancy = Board {
@@ -230,7 +229,8 @@ impl Position {
         }
 
         // Knight moves
-        pseudo_legal_moves.extend(Self::get_pseudo_legal_moves_for_piece::<KnightAttacks>(
+        Self::get_pseudo_legal_moves_for_piece::<KnightAttacks>(
+            &mut pseudo_legal_moves,
             match turn {
                 true => self.w_knight,
                 false => self.b_knight,
@@ -238,10 +238,11 @@ impl Position {
             all_occupancy,
             opp_occupancy,
             turn,
-        ));
+        );
 
         // King moves
-        pseudo_legal_moves.extend(Self::get_pseudo_legal_moves_for_piece::<KingAttacks>(
+        Self::get_pseudo_legal_moves_for_piece::<KingAttacks>(
+            &mut pseudo_legal_moves,
             match turn {
                 true => self.w_king,
                 false => self.b_king,
@@ -249,10 +250,11 @@ impl Position {
             all_occupancy,
             opp_occupancy,
             turn,
-        ));
+        );
 
         // Rook moves
-        pseudo_legal_moves.extend(Self::get_pseudo_legal_moves_for_piece::<RookAttacks>(
+        Self::get_pseudo_legal_moves_for_piece::<RookAttacks>(
+            &mut pseudo_legal_moves,
             match turn {
                 true => self.w_rook,
                 false => self.b_rook,
@@ -260,10 +262,11 @@ impl Position {
             all_occupancy,
             opp_occupancy,
             turn,
-        ));
+        );
 
         // Bishop moves
-        pseudo_legal_moves.extend(Self::get_pseudo_legal_moves_for_piece::<BishopAttacks>(
+        Self::get_pseudo_legal_moves_for_piece::<BishopAttacks>(
+            &mut pseudo_legal_moves,
             match turn {
                 true => self.w_bishop,
                 false => self.b_bishop,
@@ -271,10 +274,11 @@ impl Position {
             all_occupancy,
             opp_occupancy,
             turn,
-        ));
+        );
 
         // Queen moves
-        pseudo_legal_moves.extend(Self::get_pseudo_legal_moves_for_piece::<QueenAttacks>(
+        Self::get_pseudo_legal_moves_for_piece::<QueenAttacks>(
+            &mut pseudo_legal_moves,
             match turn {
                 true => self.w_queen,
                 false => self.b_queen,
@@ -282,7 +286,7 @@ impl Position {
             all_occupancy,
             opp_occupancy,
             turn,
-        ));
+        );
 
         // Castling: flag indicates that the king and rook have not moved
         [(true, MoveFlag::KingCastle), (false, MoveFlag::QueenCastle)]
@@ -332,21 +336,37 @@ impl Position {
         pseudo_legal_moves
     }
 
-    pub fn get_legal_moves(&mut self) -> Vec<Move> {
+    pub fn get_legal_moves(&mut self) -> MoveList {
         let turn = self.turn;
-        let pseudo_legal_moves = self.get_pseudo_legal_moves(turn);
+        let mut moves = self.get_pseudo_legal_moves(turn);
 
-        pseudo_legal_moves
-            .into_iter()
-            .filter(|&f| {
-                let undo_move = self.make_move(f);
-                let own_king_square =
-                    Board::get_square_set(if turn { self.w_king } else { self.b_king });
-                let flag = self.is_square_attacked(own_king_square, !turn);
-                self.unmake_move(undo_move);
-                !flag
-            })
-            .collect()
+        moves.retain(|f| {
+            let undo_move = self.make_move(f);
+            let own_king_square =
+                Board::get_square_set(if turn { self.w_king } else { self.b_king });
+            let flag = self.is_square_attacked(own_king_square, !turn);
+            self.unmake_move(undo_move);
+            !flag
+        });
+        moves
+    }
+
+    pub fn get_legal_captures(&mut self) -> MoveList {
+        let turn = self.turn;
+        let mut moves = self.get_pseudo_legal_moves(turn);
+
+        moves.retain(|f| {
+            if !f.get_flag().unwrap().is_capture() && !f.get_flag().unwrap().is_promotion() {
+                return false;
+            }
+            let undo_move = self.make_move(f);
+            let own_king_square =
+                Board::get_square_set(if turn { self.w_king } else { self.b_king });
+            let flag = self.is_square_attacked(own_king_square, !turn);
+            self.unmake_move(undo_move);
+            !flag
+        });
+        moves
     }
 }
 

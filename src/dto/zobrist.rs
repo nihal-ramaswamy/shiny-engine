@@ -59,7 +59,7 @@ impl ZobristKeys {
     }
 
     pub fn piece(piece: Piece, sq_value: SquareValue) -> u64 {
-        ZOBRIST.pieces[piece.to_index() as usize][sq_value.value as usize]
+        ZOBRIST.piece_key(piece, sq_value)
     }
 
     pub fn black_to_move() -> u64 {
@@ -67,10 +67,24 @@ impl ZobristKeys {
     }
 
     pub fn castling(rights: CastlingRights) -> u64 {
-        ZOBRIST.castling[rights.rights as usize]
+        ZOBRIST.castling_key(rights)
     }
 
     pub fn en_passant(pos: &Position) -> u64 {
+        ZOBRIST.en_passant_key(pos)
+    }
+
+    // The same lookups on an already-loaded table, for use inside the hash functions
+
+    fn piece_key(&self, piece: Piece, sq_value: SquareValue) -> u64 {
+        self.pieces[piece.to_index() as usize][sq_value.value as usize]
+    }
+
+    fn castling_key(&self, rights: CastlingRights) -> u64 {
+        self.castling[rights.rights as usize]
+    }
+
+    fn en_passant_key(&self, pos: &Position) -> u64 {
         let ep_sq = Board::get_square_set(pos.en_passant);
         if ep_sq == Square::Empty {
             return 0;
@@ -81,27 +95,30 @@ impl ZobristKeys {
             return 0;
         }
 
-        ZOBRIST.en_passant_file[(ep_sq_value.value % 8) as usize]
+        self.en_passant_file[(ep_sq_value.value % 8) as usize]
     }
 
     pub fn generate_hash(pos: &Position) -> u64 {
+        // one LazyLock check for the whole function, not one per key
+        let keys = &*ZOBRIST;
+
         let mut hash = 0u64;
 
         for piece in Piece::get_all_pieces() {
             let mut pieces = ZobristKeys::piece_board(pos, piece);
             while pieces.board != 0 {
                 let sq_value = SquareValue::new(Board::get_square_set(pieces));
-                hash ^= ZobristKeys::piece(piece, sq_value);
+                hash ^= keys.piece_key(piece, sq_value);
                 pieces.board ^= Board::new_at_index(sq_value).board;
             }
         }
 
         if !pos.turn {
-            hash ^= ZobristKeys::black_to_move();
+            hash ^= keys.black_to_move;
         }
 
-        hash ^= ZobristKeys::castling(pos.castling_rights);
-        hash ^= ZobristKeys::en_passant(pos);
+        hash ^= keys.castling_key(pos.castling_rights);
+        hash ^= keys.en_passant_key(pos);
 
         hash
     }
@@ -120,6 +137,7 @@ impl ZobristKeys {
             Piece::BlackRook => pos.b_rook,
             Piece::BlackQueen => pos.b_queen,
             Piece::BlackKing => pos.b_king,
+            Piece::Empty => Board::empty_board(),
         }
     }
 
@@ -147,11 +165,14 @@ impl ZobristKeys {
         hash_before: u64,
         mv: Move,
         moved: Piece,
-        captured: Option<Piece>,
+        captured: Piece,
         castling_before: CastlingRights,
         en_passant_key_before: u64,
         after: &Position,
     ) -> u64 {
+        // one LazyLock check for the whole function, not one per key
+        let keys = &*ZOBRIST;
+
         let mut hash = hash_before;
 
         let flag = mv.get_flag().unwrap();
@@ -160,20 +181,20 @@ impl ZobristKeys {
         let white = ZobristKeys::is_white(moved);
 
         // The moving piece leaves `from` and arrives on `to` (as the new piece if promoting)
-        hash ^= ZobristKeys::piece(moved, from);
+        hash ^= keys.piece_key(moved, from);
         let arriving = flag.promotion_piece(white).unwrap_or(moved);
-        hash ^= ZobristKeys::piece(arriving, to);
+        hash ^= keys.piece_key(arriving, to);
 
         // The captured piece leaves the board: from `to`, or from the square behind it
         // for en passant (to - 8 when white captures, to + 8 when black captures)
-        if let Some(captured_piece) = captured {
+        if captured != Piece::Empty {
             let captured_sq = if flag == MoveFlag::EnPassantCapture {
                 let index = if white { to.value - 8 } else { to.value + 8 };
                 SquareValue::to_square(index).get_square()
             } else {
                 to
             };
-            hash ^= ZobristKeys::piece(captured_piece, captured_sq);
+            hash ^= keys.piece_key(captured, captured_sq);
         }
 
         // Castling also moves the rook
@@ -184,19 +205,18 @@ impl ZobristKeys {
             } else {
                 Piece::BlackRook
             };
-            hash ^= ZobristKeys::piece(rook, SquareValue::new(squares[1]));
-            hash ^= ZobristKeys::piece(rook, SquareValue::new(squares[3]));
+            hash ^= keys.piece_key(rook, SquareValue::new(squares[1]));
+            hash ^= keys.piece_key(rook, SquareValue::new(squares[3]));
         }
 
         // Side to move always flips
-        hash ^= ZobristKeys::black_to_move();
+        hash ^= keys.black_to_move;
 
         // Castling rights: swap the old combination's key for the new one (cancels if unchanged)
-        hash ^=
-            ZobristKeys::castling(castling_before) ^ ZobristKeys::castling(after.castling_rights);
+        hash ^= keys.castling_key(castling_before) ^ keys.castling_key(after.castling_rights);
 
         // En passant: remove the old key and add the new one (either can be 0)
-        hash ^= en_passant_key_before ^ ZobristKeys::en_passant(after);
+        hash ^= en_passant_key_before ^ keys.en_passant_key(after);
 
         hash
     }
@@ -385,13 +405,13 @@ mod tests {
         let flag = mv.get_flag().unwrap();
         let from = mv.get_from_sq().get_square();
         let to = mv.get_to_sq().get_square();
-        let moved = pos.piece_at(from.value).unwrap();
+        let moved = pos.piece_at(from.value);
         let captured = if flag == MoveFlag::EnPassantCapture {
-            Some(if pos.turn {
+            if pos.turn {
                 Piece::BlackPawn
             } else {
                 Piece::WhitePawn
-            })
+            }
         } else {
             pos.piece_at(to.value)
         };

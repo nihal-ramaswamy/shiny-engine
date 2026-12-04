@@ -1,5 +1,6 @@
 use crate::dto::board::Board;
 use crate::dto::castling::CastlingRights;
+use crate::dto::piece::Piece;
 use crate::dto::rank::Rank;
 use crate::dto::square::{Square, SquareValue};
 use crate::dto::zobrist::ZobristKeys;
@@ -136,10 +137,12 @@ impl Position {
             halfmoves,
             history: vec![],
             hash: 0,
+            pieces_on_board: [Piece::Empty; 64],
         };
 
         pos.hash = ZobristKeys::generate_hash(&pos);
         pos.history.push(pos.hash);
+        pos.pieces_on_board = pos.read_pieces_on_board();
 
         pos.pre_search_validation()?;
 
@@ -153,15 +156,16 @@ impl Position {
         for rank in (0..8u8).rev() {
             let mut empty = 0;
             for file in 0..8u8 {
-                match self.piece_at(rank * 8 + file) {
-                    Some(piece) => {
+                let piece = self.piece_at(rank * 8 + file);
+                match piece {
+                    Piece::Empty => empty += 1,
+                    _ => {
                         if empty > 0 {
                             fen.push_str(&empty.to_string());
                             empty = 0;
                         }
                         fen.push(piece.to_char());
                     }
-                    None => empty += 1,
                 }
             }
             if empty > 0 {
@@ -216,6 +220,7 @@ mod tests {
         p.w_pawns.board ^= (1 << 12) | (1 << 28);
         p.turn = false;
         p.en_passant.board = 1 << 20;
+        p.pieces_on_board = p.read_pieces_on_board();
         assert_eq!(
             p.to_fen(),
             "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1"

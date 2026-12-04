@@ -1,6 +1,6 @@
 use crate::dto::{board::Board, square::Square};
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Default)]
 pub enum Piece {
     WhitePawn,
     WhiteKnight,
@@ -14,6 +14,8 @@ pub enum Piece {
     BlackRook,
     BlackQueen,
     BlackKing,
+    #[default]
+    Empty,
 }
 
 impl Piece {
@@ -32,6 +34,7 @@ impl Piece {
             Piece::BlackRook => 'r',
             Piece::BlackQueen => 'q',
             Piece::BlackKing => 'k',
+            Piece::Empty => '_',
         }
     }
 
@@ -67,6 +70,7 @@ impl Piece {
             Piece::BlackRook => 9,
             Piece::BlackQueen => 10,
             Piece::BlackKing => 11,
+            Piece::Empty => 12,
         }
     }
 
@@ -84,7 +88,7 @@ impl Piece {
             9 => Piece::BlackRook,
             10 => Piece::BlackQueen,
             11 => Piece::BlackKing,
-            _ => panic!("file index out of range"),
+            _ => Piece::Empty,
         }
     }
 
