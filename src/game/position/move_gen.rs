@@ -356,15 +356,41 @@ impl Position {
         let mut moves = self.get_pseudo_legal_moves(turn);
 
         moves.retain(|f| {
-            if !f.get_flag().unwrap().is_capture() && !f.get_flag().unwrap().is_promotion() {
-                return false;
-            }
             let undo_move = self.make_move(f);
+
             let own_king_square =
                 Board::get_square_set(if turn { self.w_king } else { self.b_king });
             let flag = self.is_square_attacked(own_king_square, !turn);
+
             self.unmake_move(undo_move);
-            !flag
+
+            let flag_kind = f.get_flag().unwrap();
+            let tactical = flag_kind.is_capture() || flag_kind.is_promotion();
+            !flag && tactical
+        });
+        moves
+    }
+
+    pub fn get_legal_captures_and_checks(&mut self) -> MoveList {
+        let turn = self.turn;
+        let mut moves = self.get_pseudo_legal_moves(turn);
+
+        moves.retain(|f| {
+            let undo_move = self.make_move(f);
+
+            let own_king_square =
+                Board::get_square_set(if turn { self.w_king } else { self.b_king });
+            let flag = self.is_square_attacked(own_king_square, !turn);
+
+            let opp_king_square =
+                Board::get_square_set(if !turn { self.w_king } else { self.b_king });
+            let opp_flag = self.is_square_attacked(opp_king_square, turn);
+
+            self.unmake_move(undo_move);
+
+            let flag_kind = f.get_flag().unwrap();
+            let tactical = flag_kind.is_capture() || flag_kind.is_promotion() || opp_flag;
+            !flag && tactical
         });
         moves
     }

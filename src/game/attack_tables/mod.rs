@@ -4,7 +4,7 @@ use crate::{
         direction::Direction,
         square::{Square, SquareValue},
     },
-    utils::RANDOM_SEED,
+    utils::consts::RANDOM_SEED,
 };
 use rand::{RngExt, SeedableRng, rngs::StdRng};
 

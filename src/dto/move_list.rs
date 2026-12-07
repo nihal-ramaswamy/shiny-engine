@@ -31,6 +31,21 @@ impl MoveList {
         self.len += 1;
     }
 
+    /// Inserts a move at `index`, shifting every move after it one place to the right
+    /// (like `Vec::insert`). `index == len()` appends.
+    /// Panics if `index > len()` or the list is full.
+    pub fn insert(&mut self, index: usize, mv: Move) {
+        assert!(
+            index <= self.len,
+            "insert index {index} out of bounds (len {})",
+            self.len
+        );
+        assert!(self.len < MAX_MOVES, "move list is full");
+        self.moves.copy_within(index..self.len, index + 1);
+        self.moves[index] = mv;
+        self.len += 1;
+    }
+
     /// Keeps only the moves for which `keep` returns true, in their original order.
     pub fn retain(&mut self, mut keep: impl FnMut(Move) -> bool) {
         let mut kept = 0;
@@ -195,6 +210,47 @@ mod tests {
             !l.contains(&Move::default()),
             "unused slots are not part of the list"
         );
+    }
+
+    #[test]
+    fn insert_at_front_middle_and_end() {
+        let mut l = list(&[1, 2, 3]);
+        l.insert(0, mv(9));
+        assert_eq!(l.as_slice(), &moves(&[9, 1, 2, 3])[..]);
+        l.insert(2, mv(8));
+        assert_eq!(l.as_slice(), &moves(&[9, 1, 8, 2, 3])[..]);
+        l.insert(l.len(), mv(7));
+        assert_eq!(l.as_slice(), &moves(&[9, 1, 8, 2, 3, 7])[..]);
+    }
+
+    #[test]
+    fn insert_into_empty_list() {
+        let mut l = MoveList::new();
+        l.insert(0, mv(4));
+        assert_eq!(l.as_slice(), &moves(&[4])[..]);
+    }
+
+    #[test]
+    fn insert_fills_the_last_slot() {
+        let mut l: MoveList = (0..MAX_MOVES as u16 - 1).map(mv).collect();
+        l.insert(0, mv(63));
+        assert_eq!(l.len(), MAX_MOVES);
+        assert_eq!(l[0], mv(63));
+        assert_eq!(l[MAX_MOVES - 1], mv(MAX_MOVES as u16 - 2));
+    }
+
+    #[test]
+    #[should_panic(expected = "out of bounds")]
+    fn insert_past_the_end_panics() {
+        let mut l = list(&[1, 2]);
+        l.insert(3, mv(5));
+    }
+
+    #[test]
+    #[should_panic(expected = "full")]
+    fn insert_into_full_list_panics() {
+        let mut l: MoveList = (0..MAX_MOVES as u16).map(mv).collect();
+        l.insert(0, mv(1));
     }
 
     #[test]

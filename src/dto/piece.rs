@@ -1,4 +1,7 @@
-use crate::dto::{board::Board, square::Square};
+use crate::{
+    dto::{board::Board, square::Square},
+    utils::consts,
+};
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Default)]
 pub enum Piece {
@@ -55,8 +58,39 @@ impl Piece {
         ]
     }
 
+    pub fn get_piece_color(&self) -> bool {
+        match self {
+            Piece::WhitePawn
+            | Piece::WhiteKnight
+            | Piece::WhiteBishop
+            | Piece::WhiteRook
+            | Piece::WhiteQueen
+            | Piece::WhiteKing => true,
+
+            Piece::BlackPawn
+            | Piece::BlackKnight
+            | Piece::BlackBishop
+            | Piece::BlackRook
+            | Piece::BlackQueen
+            | Piece::BlackKing => false,
+
+            Piece::Empty => panic!("No piece found"),
+        }
+    }
+
+    pub fn get_value(&self) -> i32 {
+        match self {
+            Piece::WhitePawn | Piece::BlackPawn => 1,
+            Piece::WhiteBishop | Piece::BlackBishop | Piece::BlackKnight | Piece::WhiteKnight => 3,
+            Piece::BlackRook | Piece::WhiteRook => 5,
+            Piece::WhiteQueen | Piece::BlackQueen => 9,
+            Piece::BlackKing | Piece::WhiteKing => consts::MATE_VALUE,
+            Piece::Empty => 0,
+        }
+    }
+
     // Used for zorbist indexing
-    pub fn to_index(&self) -> u8 {
+    pub const fn to_index(&self) -> u8 {
         match self {
             Piece::WhitePawn => 0,
             Piece::WhiteKnight => 1,

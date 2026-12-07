@@ -21,7 +21,7 @@ impl Position {
         self.pieces_on_board[to.value as usize] = piece_type;
     }
 
-    fn get_board_for_piece(&mut self, piece: Piece) -> &mut Board {
+    pub fn get_board_for_piece(&mut self, piece: Piece) -> &mut Board {
         match piece {
             Piece::WhitePawn => &mut self.w_pawns,
             Piece::WhiteKnight => &mut self.w_knight,

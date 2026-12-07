@@ -4,14 +4,19 @@ use crate::{
     dto::{
         board::Board,
         castling::CastlingRights,
+        game_state::GameState,
         piece::Piece,
         square::{Square, SquareValue},
         zobrist::ZobristKeys,
     },
-    game::attack_tables::{
-        PieceAttacks, bishop::BishopAttacks, king::KingAttacks, knight::KnightAttacks,
-        pawn::PawnAttacks, queen::QueenAttacks, rook::RookAttacks,
+    game::{
+        attack_tables::{
+            PieceAttacks, bishop::BishopAttacks, king::KingAttacks, knight::KnightAttacks,
+            pawn::PawnAttacks, queen::QueenAttacks, rook::RookAttacks,
+        },
+        evaluation::evaulate::Evaluate,
     },
+    utils::consts::MATE_VALUE,
 };
 
 mod fen;
@@ -289,6 +294,86 @@ impl Position {
         }
 
         false
+    }
+
+    pub fn eval(&mut self) -> i32 {
+        let game_state = self.get_game_state();
+        match game_state {
+            GameState::Ongoing => Evaluate::evaluate_pos(self),
+            GameState::Checkmate => -MATE_VALUE,
+            GameState::FiftyMoves
+            | GameState::InsufficientMaterial
+            | GameState::Stalemate
+            | GameState::Repetition => 0i32,
+        }
+    }
+
+    pub fn is_threefold_repitition(&self) -> bool {
+        self.history.iter().filter(|h| **h == self.hash).count() >= 3
+    }
+
+    pub fn is_insufficient_material(&self) -> bool {
+        let heavy = self.w_pawns.board
+            | self.b_pawns.board
+            | self.w_rook.board
+            | self.b_rook.board
+            | self.w_queen.board
+            | self.b_queen.board;
+        if heavy != 0 {
+            return false;
+        }
+
+        let knights = (self.w_knight.board | self.b_knight.board).count_ones();
+        let bishops = self.w_bishop.board | self.b_bishop.board;
+
+        // K vs K, or K + one minor piece vs K
+        if knights + bishops.count_ones() <= 1 {
+            return true;
+        }
+
+        // only bishops, all on the same colour square
+        const LIGHT_SQUARES: u64 = 0x55AA_55AA_55AA_55AA;
+        knights == 0 && (bishops & LIGHT_SQUARES == 0 || bishops & !LIGHT_SQUARES == 0)
+    }
+
+    // turn -> side in check
+    pub fn is_check(&mut self, turn: bool) -> bool {
+        let king_sq = Board::get_square_set(Board {
+            board: self
+                .get_board_for_piece(if turn {
+                    Piece::WhiteKing
+                } else {
+                    Piece::BlackKing
+                })
+                .board,
+        });
+
+        self.is_square_attacked(king_sq, !turn)
+    }
+
+    pub fn get_game_state(&mut self) -> GameState {
+        let moves = self.get_legal_moves();
+
+        if moves.is_empty() && self.is_check(self.turn) {
+            return GameState::Checkmate;
+        }
+        if moves.is_empty() {
+            return GameState::Stalemate;
+        }
+
+        if self.halfmoves >= 100 {
+            return GameState::FiftyMoves;
+        }
+
+        if self.is_threefold_repitition() {
+            return GameState::Repetition;
+        }
+
+        if self.is_insufficient_material() {
+            return GameState::InsufficientMaterial;
+        }
+
+        GameState::Ongoing
     }
 }
 

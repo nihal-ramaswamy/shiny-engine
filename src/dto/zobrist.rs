@@ -10,7 +10,7 @@ use crate::{
         square::{Square, SquareValue},
     },
     game::position::Position,
-    utils::RANDOM_SEED,
+    utils::consts::RANDOM_SEED,
 };
 use rand::{RngExt, SeedableRng, rngs::StdRng};
 
