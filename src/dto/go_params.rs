@@ -1,4 +1,9 @@
-use std::str::SplitWhitespace;
+use std::{
+    str::SplitWhitespace,
+    time::{Duration, Instant},
+};
+
+use crate::utils::consts::OVERHEAD_MS;
 
 /// Everything that can follow `go`. Times are in milliseconds.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -71,6 +76,54 @@ impl GoParams {
             }
         }
         params
+    }
+}
+
+pub struct SearchLimits {
+    pub depth: Option<usize>,           // from `depth`
+    pub nodes: Option<u64>,             // from `nodes`
+    pub soft_deadline: Option<Instant>, // don't start a new depth after this
+    pub hard_deadline: Option<Instant>, // abort mid-depth after this
+}
+
+impl SearchLimits {
+    pub fn from_go(params: &GoParams, white_to_move: bool, start: Instant) -> SearchLimits {
+        let mut limits = SearchLimits {
+            depth: params.depth.map(|d| d as usize),
+            nodes: params.nodes,
+            soft_deadline: None,
+            hard_deadline: None,
+        };
+
+        if params.infinite {
+            return limits; // no time limits at all
+        }
+
+        if let Some(movetime) = params.movetime {
+            let t = Duration::from_millis(movetime.saturating_sub(OVERHEAD_MS).max(1));
+            limits.soft_deadline = Some(start + t);
+            limits.hard_deadline = Some(start + t);
+            return limits;
+        }
+
+        let (time, inc) = if white_to_move {
+            (params.wtime, params.winc)
+        } else {
+            (params.btime, params.binc)
+        };
+
+        if let Some(time) = time {
+            let inc = inc.unwrap_or(0);
+            let moves_left = params.movestogo.unwrap_or(25).max(1) as u64;
+            let available = time.saturating_sub(OVERHEAD_MS).max(1);
+            let base = time / moves_left + inc * 3 / 4;
+            let hard = (base * 3).min(available);
+            let soft = base.min(hard);
+            limits.soft_deadline = Some(start + Duration::from_millis(soft));
+            limits.hard_deadline = Some(start + Duration::from_millis(hard));
+        }
+
+        limits
     }
 }
 

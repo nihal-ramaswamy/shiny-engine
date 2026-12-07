@@ -1,8 +1,16 @@
-use std::{io, str::SplitWhitespace};
+use std::{
+    io,
+    str::SplitWhitespace,
+    sync::{Arc, atomic::AtomicBool},
+    time::Instant,
+};
 
 use crate::{
-    dto::{go_params::GoParams, uci_flags::UciCommand},
-    game::position::Position,
+    dto::{
+        go_params::{GoParams, SearchLimits},
+        uci_flags::UciCommand,
+    },
+    game::{position::Position, search::search::Search},
     utils::consts,
 };
 
@@ -11,7 +19,9 @@ pub struct Uci {}
 impl Uci {
     pub fn play() {
         let mut position = Position::default();
+        let mut search = Search::default();
         let mut input = String::new();
+        let stop = Arc::new(AtomicBool::new(false));
 
         loop {
             // read_line appends to the buffer, so empty it before every line
@@ -36,6 +46,7 @@ impl Uci {
 
             match uci_code {
                 UciCommand::Quit => return,
+                UciCommand::Stop => stop.store(true, std::sync::atomic::Ordering::Relaxed),
                 UciCommand::Uci => println!(
                     "id name {}\nid author {}\nuciok",
                     consts::NAME,
@@ -47,18 +58,26 @@ impl Uci {
                         position = new_position;
                     }
                 }
-                UciCommand::Go => Self::go(&mut words, &mut position),
+                UciCommand::Go => Self::go(&mut words, &mut position, &mut search, &stop),
                 _ => continue,
             }
         }
     }
 
-    fn go(words: &mut SplitWhitespace, position: &mut Position) {
-        let _params = GoParams::parse(words);
+    fn go(
+        words: &mut SplitWhitespace,
+        position: &mut Position,
+        search: &mut Search,
+        stop: &Arc<AtomicBool>,
+    ) {
+        let start = Instant::now();
+        let params = GoParams::parse(words);
+        let limits = SearchLimits::from_go(&params, position.turn, start);
 
-        // TODO: pass params to go so that all params are accounted for and search and evaluate provides best possible move
-        let moves = position.get_legal_moves();
-        match moves.first() {
+        stop.store(false, std::sync::atomic::Ordering::Relaxed);
+
+        let moves = search.search(position, &limits, stop);
+        match moves.0 {
             Some(mv) => println!("bestmove {}", mv.to_uci().unwrap()),
             None => println!("bestmove 0000"), // no legal moves: checkmate or stalemate
         }
