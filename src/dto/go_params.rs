@@ -119,7 +119,9 @@ impl SearchLimits {
             let moves_left = params.movestogo.unwrap_or(25).max(1) as u64;
             let available = time.saturating_sub(OVERHEAD_MS).max(1);
             let base = time / moves_left + inc * 3 / 4;
-            let hard = (base * 3).min(available);
+
+            // at most 2× the normal budget, and never more than 1/5 of the remaining clock
+            let hard = (base * 2).min(time / 5).min(available);
             let soft = base.min(hard);
             limits.soft_deadline = Some(start + Duration::from_millis(soft));
             limits.hard_deadline = Some(start + Duration::from_millis(hard));

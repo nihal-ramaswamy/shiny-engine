@@ -98,13 +98,22 @@ impl Uci {
                     let mut pos = position.clone();
 
                     self.join_handle = Some(thread::spawn(move || {
-                        let moves = search.search(&mut pos, &limits, &stop);
+                        let moves = search.search(&mut pos, &limits, &stop, false);
                         match moves.0 {
                             Some(mv) => println!("bestmove {}", mv.to_uci().unwrap()),
                             None => println!("bestmove 0000"), // no legal moves: checkmate or stalemate
                         }
                         search
                     }));
+                }
+                UciCommand::Bench => {
+                    self.join_handle_fn(&stop);
+                    let res = words.next().unwrap_or("5").parse::<u8>();
+
+                    match res {
+                        Ok(depth) => self.search.as_mut().unwrap().search_benchmark(depth),
+                        Err(_) => println!("info string invalid depth"),
+                    }
                 }
                 _ => continue,
             }

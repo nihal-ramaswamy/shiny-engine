@@ -3,7 +3,7 @@ use crate::{
     utils::consts,
 };
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Default)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Default, PartialOrd, Ord)]
 pub enum Piece {
     WhitePawn,
     WhiteKnight,
@@ -141,6 +141,28 @@ impl Piece {
                 false => 0x00FF_0000_0000_0000, // rank 7
                 true => 0x0000_0000_0000_FF00,  // rank 2
             },
+        }
+    }
+
+    pub fn get_pieces_for_color(turn: bool) -> [Self; 6] {
+        if turn {
+            [
+                Piece::WhiteBishop,
+                Piece::WhiteKing,
+                Piece::WhiteKnight,
+                Piece::WhitePawn,
+                Piece::WhiteQueen,
+                Piece::WhiteRook,
+            ]
+        } else {
+            [
+                Piece::BlackBishop,
+                Piece::BlackKing,
+                Piece::BlackKnight,
+                Piece::BlackPawn,
+                Piece::BlackQueen,
+                Piece::BlackRook,
+            ]
         }
     }
 

@@ -20,7 +20,9 @@ pub enum UciCommand {
     Display,
     /// `eval`: print the static evaluation
     Eval,
+
     /// `bench [depth]`: search a fixed set of positions and report nodes and speed
+    /// TODO: bench [limit] [limit type: depth, perft, nodes, movetime in ms] [TT size in MB] [number of search threads]
     Bench,
 }
 

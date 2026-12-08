@@ -13,3 +13,4 @@ pub const MAX_PLY: i32 = 256;
 pub const OVERHEAD_MS: u64 = 50;
 pub const NODES_CHECK_MASK: u64 = (1 << 12) - 1;
 pub const ONE_YEAR: Duration = Duration::from_secs(60 * 60 * 24 * 365);
+pub const MARGIN: i32 = 200;

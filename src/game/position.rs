@@ -165,6 +165,99 @@ impl Position {
         self.pieces_on_board[square as usize]
     }
 
+    pub fn get_all_attackers_or_defenders(
+        &mut self,
+        to_sq: SquareValue,
+        turn: bool,
+        occ: Board,
+    ) -> Board {
+        let mut attackers: Board = Board::empty_board();
+        let mut occupancy = occ;
+
+        let mut attack_pieces = Piece::get_pieces_for_color(turn);
+        attack_pieces.sort();
+
+        loop {
+            let mut flag = false;
+
+            for p in attack_pieces {
+                let board = self.get_board_for_piece(p);
+                let attack_board = match p {
+                    Piece::BlackBishop | Piece::WhiteBishop => {
+                        BishopAttacks::attacks(to_sq, occupancy, turn)
+                    }
+                    Piece::BlackKnight | Piece::WhiteKnight => {
+                        KnightAttacks::attacks(to_sq, occupancy, turn)
+                    }
+                    Piece::BlackRook | Piece::WhiteRook => {
+                        RookAttacks::attacks(to_sq, occupancy, turn)
+                    }
+                    Piece::BlackQueen | Piece::WhiteQueen => {
+                        QueenAttacks::attacks(to_sq, occupancy, turn)
+                    }
+                    Piece::BlackKing | Piece::WhiteKing => {
+                        KingAttacks::attacks(to_sq, occupancy, turn)
+                    }
+                    Piece::BlackPawn | Piece::WhitePawn => {
+                        PawnAttacks::attacks(to_sq, occupancy, !turn)
+                    }
+                    _ => Board::empty_board(),
+                };
+
+                let live = board.board & attack_board.board & occupancy.board;
+                if live != 0 {
+                    flag = true;
+                }
+                occupancy.board &= !live;
+                attackers.board |= live;
+            }
+
+            if !flag {
+                break;
+            }
+        }
+
+        attackers
+    }
+
+    pub fn get_all_attackers_or_defenders_current_pos(
+        &mut self,
+        to_sq: SquareValue,
+        turn: bool,
+        occupancy: Board,
+    ) -> Board {
+        let mut attackers: Board = Board::empty_board();
+
+        let mut attack_pieces = Piece::get_pieces_for_color(turn);
+        attack_pieces.sort();
+
+        for p in attack_pieces {
+            let board = self.get_board_for_piece(p);
+            let attack_board = match p {
+                Piece::BlackBishop | Piece::WhiteBishop => {
+                    BishopAttacks::attacks(to_sq, occupancy, turn)
+                }
+                Piece::BlackKnight | Piece::WhiteKnight => {
+                    KnightAttacks::attacks(to_sq, occupancy, turn)
+                }
+                Piece::BlackRook | Piece::WhiteRook => RookAttacks::attacks(to_sq, occupancy, turn),
+                Piece::BlackQueen | Piece::WhiteQueen => {
+                    QueenAttacks::attacks(to_sq, occupancy, turn)
+                }
+                Piece::BlackKing | Piece::WhiteKing => KingAttacks::attacks(to_sq, occupancy, turn),
+                Piece::BlackPawn | Piece::WhitePawn => {
+                    PawnAttacks::attacks(to_sq, occupancy, !turn)
+                }
+                _ => Board::empty_board(),
+            };
+
+            let live = board.board & attack_board.board & occupancy.board;
+            attackers.board |= live;
+        }
+
+        attackers
+    }
+
     fn read_pieces_on_board(&self) -> [Piece; 64] {
         let mut pieces_on_board = [Piece::Empty; 64];
 

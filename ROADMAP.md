@@ -47,6 +47,8 @@ Goal: an NNUE chess engine in Rust, written mostly by hand. Claude's role: revie
   - knights, bishops, rooks, queens, king: one generic helper over `PieceAttacks`, split into captures and quiet moves
   - castling: right present, squares between king and rook empty, king not on / through / onto an attacked square (b1 / b8 only need to be empty)
 - `get_legal_moves()`: make the move → is the mover's king attacked? → unmake
+- `get_legal_captures()` (captures + promotions) and `get_legal_captures_and_checks()` for quiescence; `in_check()`
+- `MoveList`: fixed array of 256 moves on the stack (derefs to a slice), with `push`, `retain`, `insert`
 
 ### 5. Make/unmake + Zobrist (`game/position/make_unmake.rs`, `dto/zobrist.rs`)
 - `make_move(mv) -> UndoMove` handles every flag: captures, en passant (pawn behind the to-square), double push (sets the ep square), castling (moves the rook), promotions with and without capture
@@ -67,25 +69,70 @@ Goal: an NNUE chess engine in Rust, written mostly by hand. Claude's role: revie
 - Fast tests run with `cargo test` (about 20 s in debug); the four deep ones are `#[ignore]` (`cargo test --release -- --ignored`, about 2 min)
 - Speed: about 15 million nodes per second in release (legality by make/unmake)
 
-### Open from earlier steps
-- `Position::default()` doesn't push its starting hash onto `history` yet (`from_fen` does).
-- Perft divide (a count per root move): not needed while perft passes; add it (or `go perft N` in UCI) before optimising move generation.
+### Speed work so far
+- `MoveList` instead of `Vec` (+9%), flat magic tables in one `LazyLock` each (−7% instructions), mailbox `pieces_on_board: [Piece; 64]` so `piece_at` is a lookup (−29% instructions)
 
-## Next steps
+### 7. UCI (`game/uci/uci.rs`, `dto/go_params.rs`, `dto/uci_flags.rs`)
+- `uci` → `id name` / `id author` / `uciok`, `isready` → `readyok` (also during a search), `ucinewgame` (fresh `Search`), `position startpos|fen … moves …` (invalid input rejected), `stop`, `quit`
+- `go`: `wtime`, `btime`, `winc`, `binc`, `movestogo`, `movetime`, `depth` (`u8`), `nodes`, `infinite` parsed by `GoParams`, turned into `SearchLimits` (soft and hard deadline, depth, nodes, start time) by `SearchLimits::from_go`
+- The search runs on its own thread: `go` moves the `Search` in, the thread prints `bestmove` and hands the `Search` back through `JoinHandle<Search>`; any running search is stopped and joined before the next `go`, `stop`, `ucinewgame` or `quit`
+- `info depth … score cp N | score mate N … nodes … nps … time … pv …` after every finished depth (PV by walking the transposition table)
+- Playing on Lichess as **shiny_engine** through lichess-bot (pondering off, no UCI options)
 
-7. **UCI protocol:** `uci`, `isready`, `position startpos/fen ... moves ...`, `go`, `stop`, `quit`. Test in a GUI such as Cute Chess or Arena; a random legal move is enough to start.
-8. **Simple evaluation:** material + piece-square tables. Needed for building the search, and later for generating NNUE training data.
-9. **Search**
-   - Negamax with alpha-beta.
-   - Quiescence search (keep searching captures so the engine doesn't stop mid-exchange).
-   - Iterative deepening + time management.
-   - Move ordering: captures by MVV-LVA, then killer moves, then history.
-   - Transposition table keyed by the Zobrist hash.
-   - Repetition detection with `history`: scan back only `halfmoves` entries, comparing every second one. Inside search, treat a single repeat as a draw; require a true three-fold only for positions from the game history.
-   - Later: null-move pruning, late move reductions.
-10. **Testing changes with SPRT:** engine-vs-engine matches with Cute Chess or fastchess.
-11. **NNUE**
-    - Generate training data by self-play with the step-8 engine (positions, search scores, game results).
-    - Train a small network, e.g. 768 inputs → 128 hidden units → 1 output; `bullet` is a Rust trainer.
-    - Write inference in Rust, with incremental updates to the first layer during make/unmake.
-    - Iterate: new network → better data → retrain.
+### 8. Evaluation (`game/evaluation/evaulate.rs`)
+- PeSTO tapered evaluation: middlegame and endgame material + piece-square tables, blended by game phase (capped at 24), score from the side to move's view
+- Tests: start position 0, sign flip, mirror symmetry, phase cap and more
+
+### 9. Search (`game/search/search.rs`)
+- Negamax alpha-beta with a root that returns the best move and score; mate scores `MATE_VALUE − ply`; search window `±INF_MATE_VALUE`
+- Draws below the root: fifty-move rule and three-fold repetition
+- Quiescence: captures and promotions sorted by MVV-LVA (en passant and promotions scored too), quiet checks only at the first quiescence ply, all moves when in check (no standing pat), mate detection
+- Iterative deepening from depth 1, capped at `MAX_PLY − 1`
+- Transposition table: 2^19 entries (12 MB) on the heap, key check, depth stored as plies remaining, Exact / Lower / Upper bounds, mate scores stored relative to the position, never a score cutoff at the root, stored move tried first
+- Move ordering: table move, MVV-LVA captures, two killer moves per ply, then quiet moves
+- Limits: depth, nodes, soft and hard deadline, stop flag; checked every 4,096 nodes; depth 1 always finishes; a stopped depth is discarded and nothing is stored after a stop; node counter covers main search and quiescence, once per position
+- 64 search tests, including a comparison against plain alpha-beta and checks for every stop case
+
+## To do
+
+### Time management
+- [ ] Don't start a new depth after half of the soft limit (tested: first move in 3+2 went from 23 s to 7.7 s)
+- [ ] Tighter hard limit: `min(2 × base, time / 5, available)`
+- [ ] Raise `OVERHEAD_MS` (or rely on lichess-bot's `move_overhead`) if the bot ever flags
+- [ ] Later: predict the next depth's time from the last two depths
+
+### Performance (measure first)
+- [ ] `bench` command: fixed positions to a fixed depth, printing total nodes and nps
+- [ ] Profile with `cargo instruments` or `cargo flamegraph` before optimising
+- [ ] Don't make every move twice: legal move generation with pins and a check mask, or search pseudo-legal moves and skip a move once it turns out illegal after `make_move`
+- [ ] Generate captures directly for quiescence instead of filtering the full move list
+- [ ] Detect "this move gives check" from attack tables instead of make/unmake (quiet checks at the first quiescence ply)
+- [ ] Lazy move ordering: pick the best remaining move each time instead of `sort_by_cached_key` (no allocation per node, no sorting after an early cutoff)
+- [ ] Incremental evaluation: update the PeSTO mg/eg sums in `make_move` / `unmake_move` (the same structure NNUE needs)
+- [ ] Release profile: `lto = true`, `codegen-units = 1`, `panic = "abort"`, and `target-cpu=native`
+- [ ] Smaller transposition table entries (24 → 16 bytes)
+
+### Search
+- [ ] Two-fold repetition inside the search (`is_repetition()`), scanning only back to the last irreversible move
+- [ ] Swap the table move to the front first, then sort `moves[1..]`
+- [ ] History heuristic for quiet moves
+- [ ] Static exchange evaluation (SEE): bad captures after the killer moves
+- [ ] PVS, null-move pruning, late move reductions, check extensions, aspiration windows
+- [ ] PV table for exact principal variations
+
+### UCI
+- [ ] `option name Hash` + `setoption name Hash value N`
+- [ ] `go infinite`: don't send `bestmove` before `stop` even when the depth limit is reached
+- [ ] Skip the `info` line when the root has no legal moves
+- [ ] `d`, `eval` and `bench` commands (already in `UciCommand`)
+- [ ] Optional: `go mate N`, `searchmoves`, pondering (`ponderhit`)
+- [ ] Perft divide / `go perft N`
+
+### Testing
+- [ ] SPRT matches with fastchess or Cute Chess for every search and eval change
+
+### NNUE
+- [ ] Data generation: self-play at a fixed node count from randomised openings (positions, scores, results)
+- [ ] Train a small network (768 → 128×2 → 1) with `bullet`
+- [ ] Inference in Rust: accumulator updated incrementally in make/unmake, quantised weights
+- [ ] SPRT against PeSTO, then iterate: new data → retrain → test

@@ -7,7 +7,7 @@ use std::{
 use crate::{
     dto::{
         go_params::SearchLimits,
-        move_flag::MoveFlag,
+        move_flag::MoveFlag::{self},
         move_list::MoveList,
         moves::Move,
         piece::Piece,
@@ -15,8 +15,13 @@ use crate::{
         transposition_cache_entry::{AlphaBetaBound, TranspositionCacheEntry},
     },
     game::{evaluation::evaulate::Evaluate, position::Position},
-    utils::consts::{
-        INF_MATE_VALUE, MATE_VALUE, MAX_PLY, NODES_CHECK_MASK, ONE_YEAR, TRANSPOSITION_CACHE_SIZE,
+    utils::{
+        benchmark::BENCHMARK_POSITIONS,
+        consts::{
+            INF_MATE_VALUE, MATE_VALUE, MAX_PLY, NODES_CHECK_MASK, ONE_YEAR,
+            TRANSPOSITION_CACHE_SIZE,
+        },
+        search::SearchUtils,
     },
 };
 
@@ -274,9 +279,19 @@ impl Search {
                 return 0;
             }
         }
+        let index = Search::get_table_index(pos.hash);
+        let entry = self.transposition_table[index];
+        if AlphaBetaBound::get_bound(self.score_from_tt(entry.score, ply), alpha, beta)
+            == entry.bound
+            && entry.key == pos.hash
+            && ply > 0
+        {
+            return self.score_from_tt(entry.score, ply);
+        }
+
         self.nodes_counted += 1;
         let in_check = pos.in_check();
-
+        let original_alpha = alpha;
         let eval = Evaluate::evaluate_pos(pos);
         let mut best_score = eval;
 
@@ -299,6 +314,13 @@ impl Search {
             }
         };
 
+        captures.retain(|f| {
+            let flag = f.get_flag().unwrap();
+            !flag.is_promotion()
+                || flag == MoveFlag::QueenPromotion
+                || flag == MoveFlag::QueenPromotionCapture
+        });
+
         if !in_check {
             captures.sort_by_cached_key(|m1| -Self::get_mvv_lva_value(pos, *m1));
         }
@@ -306,6 +328,14 @@ impl Search {
         if captures.is_empty() && in_check {
             return -MATE_VALUE + ply;
         }
+
+        if !in_check {
+            captures.retain(|f| SearchUtils::delta_pruning(f, eval, alpha, pos));
+            captures.retain(|f| SearchUtils::static_evaluation_exchange(f, pos));
+        }
+
+        let mut best_move: Option<Move> = None;
+
         for capture in captures {
             let undo_move = pos.make_move(capture);
             let score = -self.quiesce(pos, -beta, -alpha, ply + 1, qply + 1, stop);
@@ -318,10 +348,43 @@ impl Search {
             }
 
             if score >= beta {
+                let entry = &self.transposition_table[index];
+                if entry.depth == 0 || entry.key != pos.hash {
+                    self.transposition_table[Search::get_table_index(pos.hash)] =
+                        TranspositionCacheEntry::new(
+                            pos.hash,
+                            Some(capture),
+                            self.score_to_tt(score, ply),
+                            0,
+                            AlphaBetaBound::Lower,
+                        );
+                }
                 return score;
             }
             best_score = max(best_score, score);
-            alpha = max(alpha, score);
+            if alpha < score {
+                alpha = score;
+                best_move = Some(capture);
+            }
+        }
+        let entry = &self.transposition_table[index];
+        if entry.depth == 0 || entry.key != pos.hash {
+            let bound = if alpha >= beta {
+                AlphaBetaBound::Lower // beta cutoff: true score ≥ alpha
+            } else if alpha <= original_alpha {
+                AlphaBetaBound::Upper // no move beat alpha: true score ≤ alpha
+            } else {
+                AlphaBetaBound::Exact // a move landed inside the window: exact score
+            };
+
+            self.transposition_table[Search::get_table_index(pos.hash)] =
+                TranspositionCacheEntry::new(
+                    pos.hash,
+                    best_move,
+                    self.score_to_tt(best_score, ply),
+                    0,
+                    bound,
+                );
         }
 
         best_score
@@ -332,6 +395,7 @@ impl Search {
         pos: &mut Position,
         limits: &SearchLimits,
         stop: &Arc<AtomicBool>,
+        is_benchmark: bool,
     ) -> (Option<Move>, i32) {
         let mut result: (Option<Move>, i32) = (None, 0);
 
@@ -366,16 +430,65 @@ impl Search {
             result = r;
             self.can_stop = true;
 
-            println!("{}", self.get_info(i as u8, r.1, limits.start_time, pos));
+            if !is_benchmark {
+                println!("{}", self.get_info(i as u8, r.1, limits.start_time, pos));
+            }
 
+            // Do not start a new depth if half the soft deadline has passed
             if let Some(soft_deadline) = limits.soft_deadline
-                && soft_deadline < Instant::now()
+                && Instant::now() >= limits.start_time + (soft_deadline - limits.start_time) / 2
             {
                 break;
             }
         }
 
         result
+    }
+
+    pub fn search_benchmark(&mut self, depth: u8) {
+        // Reset
+        self.killer_moves = [[None; 2]; MAX_PLY as usize];
+        self.nodes_limit = u64::MAX;
+        self.hard_deadline = Instant::now() + ONE_YEAR;
+        self.stopped = false;
+        self.can_stop = false;
+        self.nodes_counted = 0;
+
+        let dummy_stop = Arc::new(AtomicBool::new(false));
+        let start = Instant::now();
+        let deadline = Some(start + ONE_YEAR);
+
+        let limits: SearchLimits = SearchLimits {
+            depth: Some(depth.into()),
+            nodes: Some(u64::MAX),
+            soft_deadline: deadline,
+            hard_deadline: deadline,
+            start_time: start,
+        };
+
+        let benchmark_len = BENCHMARK_POSITIONS.len();
+        let mut nodes_counted = 0;
+        for i in 0..benchmark_len {
+            let fen = BENCHMARK_POSITIONS[i];
+            let mut positon = match Position::from_fen(fen) {
+                Ok(pos) => pos,
+                Err(e) => panic!("Invalid fen in benchmark: {e} {fen}"),
+            };
+
+            self.transposition_table
+                .fill(TranspositionCacheEntry::default());
+
+            let _ = self.search(&mut positon, &limits, &dummy_stop, true);
+
+            let ms = start.elapsed().as_millis();
+            let nps = (self.nodes_counted as u128 * 1000) / max(ms, 1);
+            nodes_counted += self.nodes_counted;
+            println!("pos {i}/{benchmark_len}: {nodes_counted} nodes {nps} nps");
+        }
+        let ms = start.elapsed().as_millis();
+        let nps = (nodes_counted as u128 * 1000) / max(ms, 1);
+
+        println!("Total: {nodes_counted} nodes {nps} nps");
     }
 
     fn pv_dfs(&self, depth: u8, pos: &mut Position, move_list: &mut MoveList) {
@@ -445,7 +558,7 @@ mod tests {
             hard_deadline: None,
             start_time: Instant::now(),
         };
-        search.search(pos, &limits, &Arc::new(AtomicBool::new(false)))
+        search.search(pos, &limits, &Arc::new(AtomicBool::new(false)), false)
     }
 
     const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -1262,8 +1375,12 @@ mod tests {
     fn hard_deadline_stops_the_search_in_time() {
         let mut pos = Position::from_fen(KIWIPETE).unwrap();
         let start = Instant::now();
-        let (mv, _) =
-            Search::default().search(&mut pos, &limits(Some(6), None, Some(50)), &no_stop());
+        let (mv, _) = Search::default().search(
+            &mut pos,
+            &limits(Some(6), None, Some(50)),
+            &no_stop(),
+            false,
+        );
         let took = start.elapsed();
         assert!(mv.is_some());
         // generous: depth 1 always finishes first, and debug builds are slow
@@ -1276,8 +1393,12 @@ mod tests {
         // depth 6 takes seconds: only the node limit can end this quickly
         let mut pos = Position::from_fen(KIWIPETE).unwrap();
         let start = Instant::now();
-        let (mv, _) =
-            Search::default().search(&mut pos, &limits(Some(6), Some(20_000), None), &no_stop());
+        let (mv, _) = Search::default().search(
+            &mut pos,
+            &limits(Some(6), Some(20_000), None),
+            &no_stop(),
+            false,
+        );
         assert!(mv.is_some());
         assert!(
             start.elapsed().as_millis() < 2000,
@@ -1295,12 +1416,14 @@ mod tests {
         assert!(expected.0.is_some());
 
         let mut pos = Position::from_fen(KIWIPETE).unwrap();
-        let tiny = Search::default().search(&mut pos, &limits(Some(5), Some(1), None), &no_stop());
+        let tiny =
+            Search::default().search(&mut pos, &limits(Some(5), Some(1), None), &no_stop(), false);
         assert_eq!(tiny, expected);
 
         let stop = Arc::new(AtomicBool::new(true));
         let mut pos = Position::from_fen(KIWIPETE).unwrap();
-        let stopped = Search::default().search(&mut pos, &limits(Some(5), None, None), &stop);
+        let stopped =
+            Search::default().search(&mut pos, &limits(Some(5), None, None), &stop, false);
         assert_eq!(stopped, expected);
     }
 
@@ -1315,7 +1438,8 @@ mod tests {
 
         let mut pos = Position::from_fen(KIWIPETE).unwrap();
         let start = Instant::now();
-        let (mv, _) = Search::default().search(&mut pos, &limits(Some(6), None, None), &stop);
+        let (mv, _) =
+            Search::default().search(&mut pos, &limits(Some(6), None, None), &stop, false);
         let took = start.elapsed();
         handle.join().unwrap();
 
@@ -1332,7 +1456,12 @@ mod tests {
             let mut pos = Position::from_fen(fen).unwrap();
             let hash = pos.hash;
             let history = pos.history.len();
-            Search::default().search(&mut pos, &limits(Some(6), Some(3000), None), &no_stop());
+            Search::default().search(
+                &mut pos,
+                &limits(Some(6), Some(3000), None),
+                &no_stop(),
+                false,
+            );
             assert_eq!(
                 pos.to_fen(),
                 Position::from_fen(fen).unwrap().to_fen(),
@@ -1349,7 +1478,12 @@ mod tests {
         // later depth: the result must be a complete depth's answer
         let mut pos = Position::from_fen(START).unwrap();
         let mut search = Search::default();
-        let (mv, score) = search.search(&mut pos, &limits(Some(6), Some(2_500), None), &no_stop());
+        let (mv, score) = search.search(
+            &mut pos,
+            &limits(Some(6), Some(2_500), None),
+            &no_stop(),
+            false,
+        );
         assert!(
             search.stopped,
             "the node limit should have stopped this search"
@@ -1378,8 +1512,13 @@ mod tests {
         // the position
         let mut search = Search::default();
         let mut pos = Position::from_fen(KIWIPETE).unwrap();
-        search.search(&mut pos, &limits(Some(6), Some(5_000), None), &no_stop());
-        let (mv, _) = search.search(&mut pos, &limits(Some(3), None, None), &no_stop());
+        search.search(
+            &mut pos,
+            &limits(Some(6), Some(5_000), None),
+            &no_stop(),
+            false,
+        );
+        let (mv, _) = search.search(&mut pos, &limits(Some(3), None, None), &no_stop(), false);
         let mv = mv.unwrap();
         assert!(pos.get_legal_moves().iter().any(|m| *m == mv));
         assert_eq!(pos.to_fen(), Position::from_fen(KIWIPETE).unwrap().to_fen());
@@ -1429,7 +1568,7 @@ mod tests {
             hard_deadline: Some(deadline),
             start_time: Instant::now(),
         };
-        search.search(&mut pos, &lim, &no_stop());
+        search.search(&mut pos, &lim, &no_stop(), false);
         assert_eq!(search.hard_deadline, deadline);
     }
 
@@ -1480,9 +1619,14 @@ mod tests {
         let mut fresh = Search::default();
         let mut pos = Position::from_fen(START).unwrap();
         search_to_depth(&mut fresh, &mut pos, 1);
-        // depth 1 of the start position fills no table entries that a depth-1 search
-        // could reuse at the root, so both counts are the same
-        assert_eq!(search.nodes_counted, fresh.nodes_counted);
+        // the reused search can read entries left by the earlier search (including
+        // quiescence entries), so it never needs more nodes than a fresh search
+        assert!(
+            search.nodes_counted <= fresh.nodes_counted,
+            "{} > {}",
+            search.nodes_counted,
+            fresh.nodes_counted
+        );
     }
 
     #[test]
@@ -1494,7 +1638,12 @@ mod tests {
         let limit = 20_000;
         let mut search = Search::default();
         let mut pos = Position::from_fen(START).unwrap();
-        search.search(&mut pos, &limits(Some(20), Some(limit), None), &no_stop());
+        search.search(
+            &mut pos,
+            &limits(Some(20), Some(limit), None),
+            &no_stop(),
+            false,
+        );
         let max_allowed = limit.max(depth_one.nodes_counted) + NODES_CHECK_MASK + 1;
         assert!(
             search.nodes_counted <= max_allowed,

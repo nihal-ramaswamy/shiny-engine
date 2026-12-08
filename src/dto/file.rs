@@ -57,6 +57,19 @@ impl File {
         File::from_index(square % 8)
     }
 
+    pub fn to_index(&self) -> u8 {
+        match self {
+            File::A => 1,
+            File::B => 2,
+            File::C => 3,
+            File::D => 4,
+            File::E => 5,
+            File::F => 6,
+            File::G => 7,
+            File::H => 8,
+        }
+    }
+
     /// Lowercase file letter, 'a' … 'h'.
     pub fn to_char(&self) -> char {
         match self {
