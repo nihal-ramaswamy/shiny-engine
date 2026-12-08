@@ -8,6 +8,7 @@ use crate::{
     dto::{
         go_params::SearchLimits,
         move_flag::MoveFlag,
+        move_list::MoveList,
         moves::Move,
         piece::Piece,
         square::SquareValue,
@@ -365,6 +366,8 @@ impl Search {
             result = r;
             self.can_stop = true;
 
+            println!("{}", self.get_info(i as u8, r.1, limits.start_time, pos));
+
             if let Some(soft_deadline) = limits.soft_deadline
                 && soft_deadline < Instant::now()
             {
@@ -373,6 +376,54 @@ impl Search {
         }
 
         result
+    }
+
+    fn pv_dfs(&self, depth: u8, pos: &mut Position, move_list: &mut MoveList) {
+        if depth == 0 {
+            return;
+        }
+        let entry = self.transposition_table[Self::get_table_index(pos.hash)];
+        if entry.key != pos.hash {
+            return;
+        }
+
+        let best_move_option = entry.best_move;
+        if let Some(best_move) = best_move_option
+            && pos.get_legal_moves().contains(&best_move)
+        {
+            let undo_move = pos.make_move(best_move);
+            move_list.push(best_move);
+            self.pv_dfs(depth - 1, pos, move_list);
+            pos.unmake_move(undo_move);
+        }
+    }
+
+    fn get_info(&self, depth: u8, score: i32, start: Instant, pos: &mut Position) -> String {
+        let (score_type, score_value) = if score > MATE_VALUE - MAX_PLY {
+            ("mate", (MATE_VALUE - score + 1) / 2)
+        } else if score < -MATE_VALUE + MAX_PLY {
+            ("mate", -((MATE_VALUE + score) / 2))
+        } else {
+            ("cp", score)
+        };
+        let nodes = self.nodes_counted;
+        let ms = start.elapsed().as_millis();
+        let nps = (self.nodes_counted as u128 * 1000) / max(ms, 1);
+
+        // PV capped to depth 10
+        let mut move_list: MoveList = MoveList::new();
+        self.pv_dfs(10, pos, &mut move_list);
+        let pv: String = move_list
+            .as_slice()
+            .iter()
+            .map(|m| m.to_uci().unwrap())
+            .collect::<Vec<_>>()
+            .join(" ");
+
+        let line = format!(
+            "info depth {depth} score {score_type} {score_value} nodes {nodes} nps {nps} time {ms} pv {pv}"
+        );
+        line
     }
 }
 
@@ -392,6 +443,7 @@ mod tests {
             nodes: None,
             soft_deadline: None,
             hard_deadline: None,
+            start_time: Instant::now(),
         };
         search.search(pos, &limits, &Arc::new(AtomicBool::new(false)))
     }
@@ -1191,6 +1243,7 @@ mod tests {
             nodes,
             soft_deadline: None,
             hard_deadline: hard_ms.map(|ms| Instant::now() + std::time::Duration::from_millis(ms)),
+            start_time: Instant::now(),
         }
     }
 
@@ -1374,6 +1427,7 @@ mod tests {
             nodes: None,
             soft_deadline: None,
             hard_deadline: Some(deadline),
+            start_time: Instant::now(),
         };
         search.search(&mut pos, &lim, &no_stop());
         assert_eq!(search.hard_deadline, deadline);
@@ -1492,5 +1546,120 @@ mod tests {
         search_to_depth(&mut search, &mut pos, 1);
         // root + one node per root move (each a quiescence leaf with nothing to search)
         assert_eq!(search.nodes_counted, 1 + moves);
+    }
+
+    // ---------- info line ----------
+
+    fn info_after_search(fen: &str, depth: usize) -> (String, Option<Move>) {
+        let mut search = Search::default();
+        let mut pos = Position::from_fen(fen).unwrap();
+        let (mv, score) = search_to_depth(&mut search, &mut pos, depth);
+        let line = search.get_info(depth as u8, score, Instant::now(), &mut pos);
+        assert_eq!(
+            pos.to_fen(),
+            Position::from_fen(fen).unwrap().to_fen(),
+            "PV walk changed the position"
+        );
+        (line, mv)
+    }
+
+    #[test]
+    fn info_line_has_every_field_in_uci_order() {
+        let (line, _) = info_after_search(START, 3);
+        let words: Vec<&str> = line.split_whitespace().collect();
+        assert_eq!(words[0], "info");
+        let positions: Vec<usize> = ["depth", "score", "nodes", "nps", "time", "pv"]
+            .iter()
+            .map(|key| {
+                words
+                    .iter()
+                    .position(|w| w == key)
+                    .unwrap_or_else(|| panic!("no {key} in {line}"))
+            })
+            .collect();
+        assert!(positions.windows(2).all(|w| w[0] < w[1]), "{line}");
+        assert!(line.starts_with("info depth 3 score cp "), "{line}");
+    }
+
+    #[test]
+    fn info_line_reports_the_node_count() {
+        let mut search = Search::default();
+        let mut pos = Position::from_fen(START).unwrap();
+        let (_, score) = search_to_depth(&mut search, &mut pos, 3);
+        let line = search.get_info(3, score, Instant::now(), &mut pos);
+        assert!(
+            line.contains(&format!(" nodes {} ", search.nodes_counted)),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn mate_scores_are_reported_in_moves() {
+        let search = Search::default();
+        let mut pos = Position::from_fen(START).unwrap();
+        for (score, expected) in [
+            (MATE_VALUE - 1, "score mate 1 "),   // we mate with our next move
+            (MATE_VALUE - 3, "score mate 2 "),   // with our second move
+            (-MATE_VALUE + 2, "score mate -1 "), // we are mated after their next move
+            (-MATE_VALUE + 4, "score mate -2 "),
+            (35, "score cp 35 "),
+            (-120, "score cp -120 "),
+        ] {
+            let line = search.get_info(1, score, Instant::now(), &mut pos);
+            assert!(line.contains(expected), "{score}: {line}");
+        }
+    }
+
+    #[test]
+    fn pv_starts_with_the_best_move() {
+        for (fen, depth) in [
+            ("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", 3),
+            ("r5k1/8/8/8/8/8/5PPP/6K1 b - - 0 1", 2),
+            (START, 4),
+            (KIWIPETE, 3),
+        ] {
+            let (line, mv) = info_after_search(fen, depth);
+            let best = mv.unwrap().to_uci().unwrap();
+            let pv = line.split(" pv ").nth(1).unwrap_or("");
+            assert_eq!(
+                pv.split_whitespace().next(),
+                Some(best.as_str()),
+                "{fen}: {line}"
+            );
+        }
+    }
+
+    #[test]
+    fn pv_moves_are_a_legal_sequence() {
+        let (line, _) = info_after_search(KIWIPETE, 4);
+        let pv: Vec<&str> = line
+            .split(" pv ")
+            .nth(1)
+            .unwrap()
+            .split_whitespace()
+            .collect();
+        assert!(!pv.is_empty());
+        let mut pos = Position::from_fen(KIWIPETE).unwrap();
+        play(&mut pos, &pv); // panics if any move is not legal at its turn
+    }
+
+    #[test]
+    fn mate_in_one_info_line() {
+        let (line, _) = info_after_search("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", 2);
+        assert!(line.contains("score mate 1 "), "{line}");
+        assert!(line.ends_with("pv a1a8"), "{line}");
+    }
+
+    #[test]
+    fn pv_ignores_a_stored_move_that_is_not_legal_here() {
+        // right key, but the move belongs to another position: it must not be played
+        let foreign = find_move("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", "a1a8");
+        let mut search = Search::default();
+        let mut pos = Position::from_fen(START).unwrap();
+        *slot(&mut search, &pos) =
+            TranspositionCacheEntry::new(pos.hash, Some(foreign), 0, 5, AlphaBetaBound::Exact);
+        let line = search.get_info(1, 0, Instant::now(), &mut pos);
+        assert!(line.ends_with(" pv "), "{line}");
+        assert_eq!(pos.to_fen(), Position::from_fen(START).unwrap().to_fen());
     }
 }

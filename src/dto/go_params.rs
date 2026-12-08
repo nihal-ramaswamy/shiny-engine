@@ -84,6 +84,7 @@ pub struct SearchLimits {
     pub nodes: Option<u64>,             // from `nodes`
     pub soft_deadline: Option<Instant>, // don't start a new depth after this
     pub hard_deadline: Option<Instant>, // abort mid-depth after this
+    pub start_time: Instant,            // For printing info
 }
 
 impl SearchLimits {
@@ -93,6 +94,7 @@ impl SearchLimits {
             nodes: params.nodes,
             soft_deadline: None,
             hard_deadline: None,
+            start_time: start,
         };
 
         if params.infinite {

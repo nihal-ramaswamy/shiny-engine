@@ -2,6 +2,7 @@ use std::{
     io,
     str::SplitWhitespace,
     sync::{Arc, atomic::AtomicBool},
+    thread::{self, JoinHandle},
     time::Instant,
 };
 
@@ -14,12 +15,30 @@ use crate::{
     utils::consts,
 };
 
-pub struct Uci {}
+pub struct Uci {
+    join_handle: Option<JoinHandle<Search>>,
+    search: Option<Search>,
+}
+
+impl Default for Uci {
+    fn default() -> Self {
+        Uci {
+            join_handle: None,
+            search: Some(Search::default()),
+        }
+    }
+}
 
 impl Uci {
-    pub fn play() {
+    fn join_handle_fn(&mut self, stop: &Arc<AtomicBool>) {
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+
+        if let Some(handle) = self.join_handle.take() {
+            self.search = Some(handle.join().unwrap());
+        }
+    }
+    pub fn play(&mut self) {
         let mut position = Position::default();
-        let mut search = Search::default();
         let mut input = String::new();
         let stop = Arc::new(AtomicBool::new(false));
 
@@ -45,8 +64,17 @@ impl Uci {
             };
 
             match uci_code {
-                UciCommand::Quit => return,
-                UciCommand::Stop => stop.store(true, std::sync::atomic::Ordering::Relaxed),
+                UciCommand::UciNewGame => {
+                    self.join_handle_fn(&stop);
+                    self.search = Some(Search::default());
+                }
+                UciCommand::Quit => {
+                    self.join_handle_fn(&stop);
+                    return;
+                }
+                UciCommand::Stop => {
+                    self.join_handle_fn(&stop);
+                }
                 UciCommand::Uci => println!(
                     "id name {}\nid author {}\nuciok",
                     consts::NAME,
@@ -58,28 +86,28 @@ impl Uci {
                         position = new_position;
                     }
                 }
-                UciCommand::Go => Self::go(&mut words, &mut position, &mut search, &stop),
+                UciCommand::Go => {
+                    self.join_handle_fn(&stop);
+
+                    let start = Instant::now();
+                    let params = GoParams::parse(&mut words);
+                    let limits = SearchLimits::from_go(&params, position.turn, start);
+                    stop.store(false, std::sync::atomic::Ordering::Relaxed);
+                    let mut search = self.search.take().unwrap();
+                    let stop = Arc::clone(&stop);
+                    let mut pos = position.clone();
+
+                    self.join_handle = Some(thread::spawn(move || {
+                        let moves = search.search(&mut pos, &limits, &stop);
+                        match moves.0 {
+                            Some(mv) => println!("bestmove {}", mv.to_uci().unwrap()),
+                            None => println!("bestmove 0000"), // no legal moves: checkmate or stalemate
+                        }
+                        search
+                    }));
+                }
                 _ => continue,
             }
-        }
-    }
-
-    fn go(
-        words: &mut SplitWhitespace,
-        position: &mut Position,
-        search: &mut Search,
-        stop: &Arc<AtomicBool>,
-    ) {
-        let start = Instant::now();
-        let params = GoParams::parse(words);
-        let limits = SearchLimits::from_go(&params, position.turn, start);
-
-        stop.store(false, std::sync::atomic::Ordering::Relaxed);
-
-        let moves = search.search(position, &limits, stop);
-        match moves.0 {
-            Some(mv) => println!("bestmove {}", mv.to_uci().unwrap()),
-            None => println!("bestmove 0000"), // no legal moves: checkmate or stalemate
         }
     }
 
