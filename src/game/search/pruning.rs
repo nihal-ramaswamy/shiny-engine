@@ -15,7 +15,10 @@ use crate::{
         transposition_cache_entry::{AlphaBetaBound, TranspositionCacheEntry},
     },
     game::{evaluation::evaluate::Evaluate, position::Position, search::search::Search},
-    utils::consts::{self, NULL_MOVE_PRUNING_DEPTH},
+    utils::consts::{
+        self, FUTILITY_MARGIN, FUTILITY_MAX_DEPTH, MATE_VALUE, MAX_PLY, NULL_MOVE_PRUNING_DEPTH,
+        RFP_MARGIN, RFP_MAX_DEPTH,
+    },
 };
 
 impl Search {
@@ -96,8 +99,53 @@ impl Search {
         gain[0] >= 0
     }
 
+    pub(super) fn futility_prune(
+        &self,
+        eval: i32,
+        depth: usize,
+        current_depth: usize,
+        in_check: bool,
+        is_killer: bool,
+        is_quiet: bool,
+        beta: i32,
+        alpha: i32,
+    ) -> bool {
+        let remaining = depth - current_depth;
+        beta - alpha == 1
+            && !in_check
+            && remaining <= FUTILITY_MAX_DEPTH
+            && alpha.abs() < MATE_VALUE - MAX_PLY
+            && eval + (FUTILITY_MARGIN * remaining) as i32 <= alpha
+            && !is_killer
+            && is_quiet
+    }
+
+    pub(super) fn reverse_futility_pruning(
+        &self,
+        pos: &Position,
+        depth: usize,
+        current_depth: usize,
+        beta: i32,
+        ply: i32,
+    ) -> (i32, Option<i32>) {
+        let eval = Evaluate::evaluate_pos(pos);
+
+        let remaining = depth - current_depth;
+        if ply > 0
+            && remaining <= RFP_MAX_DEPTH
+            && !pos.in_check()
+            && beta.abs() < MATE_VALUE - MAX_PLY
+        {
+            if eval - (RFP_MARGIN * remaining) as i32 >= beta {
+                return (eval, Some(beta));
+            }
+        }
+        return (eval, None);
+    }
+
     pub(super) fn null_move_pruning(
         &mut self,
+        eval: i32,
         pos: &mut Position,
         params: SearchParams,
         stop: &Arc<AtomicBool>,
@@ -119,7 +167,7 @@ impl Search {
         if params.depth - params.current_depth < NULL_MOVE_PRUNING_DEPTH + 1 {
             return None;
         }
-        if Evaluate::evaluate_pos(pos) < params.beta {
+        if eval < params.beta {
             return None;
         }
 

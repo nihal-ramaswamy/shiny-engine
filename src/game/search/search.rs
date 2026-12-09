@@ -33,6 +33,7 @@ pub struct Search {
     pub hard_deadline: Instant,
     pub stopped: bool,
     pub can_stop: bool,
+    pub history: [[[i32; 64]; 64]; 2],
 }
 
 impl Default for Search {
@@ -46,6 +47,7 @@ impl Default for Search {
             hard_deadline: Instant::now() + ONE_YEAR,
             stopped: false,
             can_stop: false,
+            history: [[[0; 64]; 64]; 2],
         }
     }
 }
@@ -121,7 +123,24 @@ impl Search {
             return (entry.best_move, self.score_from_tt(entry.score, ply));
         }
 
-        let res = self.null_move_pruning(pos, params, stop);
+        let res = if beta - alpha == 1 {
+            self.reverse_futility_pruning(
+                pos,
+                params.depth,
+                params.current_depth,
+                params.beta,
+                params.ply,
+            )
+        } else {
+            (Evaluate::evaluate_pos(pos), None)
+        };
+        if let Some(beta) = res.1 {
+            return (None, beta);
+        }
+
+        let eval = res.0;
+
+        let res = self.null_move_pruning(eval, pos, params, stop);
         if let Some(score) = res {
             return (None, score);
         }
@@ -132,7 +151,7 @@ impl Search {
             .get(ply as usize)
             .copied()
             .unwrap_or([None; 2]);
-        moves.sort_by_cached_key(|m1| -Self::get_move_order_value(pos, *m1, killers));
+        moves.sort_by_cached_key(|m1| -self.get_move_order_value(pos, *m1, killers));
         if moves.is_empty() {
             return if pos.in_check() {
                 (None, -MATE_VALUE + ply)
@@ -172,6 +191,21 @@ impl Search {
             let flag = mv.get_flag().unwrap();
             let is_quiet = !flag.is_capture() && !flag.is_promotion();
             let is_killer = killers.contains(&Some(mv));
+
+            if i > 0
+                && self.futility_prune(
+                    eval,
+                    depth,
+                    current_depth,
+                    in_check,
+                    is_killer,
+                    is_quiet,
+                    beta,
+                    alpha,
+                )
+            {
+                continue;
+            }
 
             let undo_move = pos.make_move(mv, false);
             let gives_check = pos.in_check();
@@ -233,6 +267,7 @@ impl Search {
                 best_move = Some(mv);
             }
             if alpha >= beta {
+                self.store_history(pos, mv, depth - current_depth);
                 self.store_killer(mv, ply);
                 break;
             }
@@ -405,6 +440,11 @@ impl Search {
         let mut result: (Option<Move>, i32) = (None, 0);
 
         // Reset
+        self.history
+            .iter_mut()
+            .flatten()
+            .flatten()
+            .for_each(|h| *h /= 2);
         self.killer_moves = [[None; 2]; MAX_PLY as usize];
         self.nodes_limit = limits.nodes.unwrap_or(u64::MAX);
         self.hard_deadline = Instant::now() + ONE_YEAR;
@@ -1256,10 +1296,10 @@ mod tests {
         let pawn_takes_pawn = find_move(KIWIPETE, "g2h3");
         let killers = [Some(quiet_1), Some(quiet_2)];
 
-        let first = Search::get_move_order_value(&pos, quiet_1, killers);
-        let second = Search::get_move_order_value(&pos, quiet_2, killers);
-        let other = Search::get_move_order_value(&pos, other_quiet, killers);
-        let capture = Search::get_move_order_value(&pos, pawn_takes_pawn, killers);
+        let first = Search::default().get_move_order_value(&pos, quiet_1, killers);
+        let second = Search::default().get_move_order_value(&pos, quiet_2, killers);
+        let other = Search::default().get_move_order_value(&pos, other_quiet, killers);
+        let capture = Search::default().get_move_order_value(&pos, pawn_takes_pawn, killers);
 
         assert!(capture > first, "capture {capture}, killer {first}");
         assert!(first > second);

@@ -1,13 +1,8 @@
 use crate::{
     dto::{move_flag::MoveFlag, moves::Move, piece::Piece, square::SquareValue},
     game::{position::Position, search::search::Search},
+    utils::consts::{CAPTURE_SCORE, HISTORY_MAX, KILLER_1_SCORE, KILLER_2_SCORE},
 };
-
-/// Move-ordering score for the first killer move of a ply. Above quiet moves (score <= 0)
-/// and below most captures (pawn takes pawn is 9).
-const KILLER_1_SCORE: i32 = 8;
-/// Move-ordering score for the second killer move of a ply.
-const KILLER_2_SCORE: i32 = 7;
 
 impl Search {
     pub(super) fn get_mvv_lva_value(pos: &Position, m1: Move) -> i32 {
@@ -38,6 +33,17 @@ impl Search {
             + promotion_bonus
     }
 
+    pub(super) fn store_history(&mut self, pos: &Position, mv: Move, depth: usize) {
+        let flag = mv.get_flag().unwrap();
+        if flag.is_capture() || flag.is_promotion() {
+            return; // only quiet moves: captures are ordered by MVV-LVA
+        }
+        let bonus = (depth * depth) as i32;
+        let entry = &mut self.history[pos.turn as usize][mv.get_from_sq() as usize]
+            [mv.get_to_sq() as usize];
+        *entry = (*entry + bonus).min(HISTORY_MAX);
+    }
+
     /// Remembers a quiet move that caused a beta cutoff at `ply`.
     pub(super) fn store_killer(&mut self, mv: Move, ply: i32) {
         let flag = mv.get_flag().unwrap();
@@ -53,18 +59,21 @@ impl Search {
         }
     }
 
-    /// MVV-LVA, with this ply's killer moves placed between captures and quiet moves.
     pub(super) fn get_move_order_value(
+        &self,
         pos: &Position,
         mv: Move,
         killers: [Option<Move>; 2],
     ) -> i32 {
+        let flag = mv.get_flag().unwrap();
         if killers[0] == Some(mv) {
             KILLER_1_SCORE
         } else if killers[1] == Some(mv) {
             KILLER_2_SCORE
+        } else if flag.is_capture() || flag.is_promotion() {
+            CAPTURE_SCORE + Self::get_mvv_lva_value(pos, mv)
         } else {
-            Self::get_mvv_lva_value(pos, mv)
+            self.history[pos.turn as usize][mv.get_from_sq() as usize][mv.get_to_sq() as usize]
         }
     }
 }
