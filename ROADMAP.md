@@ -2,8 +2,6 @@
 
 ## Testing
 - [ ] SPRT futility commit `7e8a7d0` vs PVS + LMR `57e67e7`
-- [ ] SPRT check extensions
-- [ ] SPRT aspiration windows
 - [ ] Find out which change the +44.6 Elo run tested
 - [ ] Null move: try other reduction sizes
 - [ ] Tests for null move

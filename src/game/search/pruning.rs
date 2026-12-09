@@ -210,3 +210,222 @@ impl Search {
         return None;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dto::go_params::SearchLimits;
+    use std::time::Instant;
+
+    /// White has king and queen against a lone king: the static eval is far above any
+    /// small beta, so a null move should cut off whenever it is allowed.
+    const QUEEN_UP: &str = "4k3/8/8/8/8/8/8/3QK3 w - - 0 1";
+
+    fn no_stop() -> Arc<AtomicBool> {
+        Arc::new(AtomicBool::new(false))
+    }
+
+    /// A non-PV node `remaining` plies above the horizon, with a null window at `beta`.
+    fn node(remaining: usize, ply: i32, beta: i32, state: NullMovePruningState) -> SearchParams {
+        SearchParams {
+            depth: remaining,
+            current_depth: 0,
+            ply,
+            qply: 0,
+            alpha: beta - 1,
+            beta,
+            null_pruning_allowed: state,
+        }
+    }
+
+    /// Calls `null_move_pruning` the way `search_negamax` does: with the node's static
+    /// eval. Returns the result and how many nodes the null-move search visited.
+    fn try_null(fen: &str, params: SearchParams) -> (Option<i32>, u64) {
+        let mut search = Search::default();
+        let mut pos = Position::from_fen(fen).unwrap();
+        let eval = Evaluate::evaluate_pos(&pos);
+        let result = search.null_move_pruning(eval, &mut pos, params, &no_stop());
+        (result, search.nodes_counted)
+    }
+
+    const R: usize = NULL_MOVE_PRUNING_DEPTH;
+
+    #[test]
+    fn null_move_cuts_off_when_far_ahead() {
+        let (result, nodes) = try_null(QUEEN_UP, node(R + 1, 1, 0, NullMovePruningState::ALLOWED));
+        assert_eq!(result, Some(0), "a cutoff returns beta");
+        assert!(
+            nodes > 0,
+            "the cutoff must come from an actual reduced search"
+        );
+    }
+
+    #[test]
+    fn null_move_is_skipped_at_the_root() {
+        assert_eq!(
+            try_null(QUEEN_UP, node(R + 1, 0, 0, NullMovePruningState::ALLOWED)),
+            (None, 0)
+        );
+    }
+
+    #[test]
+    fn null_move_is_skipped_when_in_check() {
+        // the black rook on e2 checks the white king; White is still far ahead
+        let fen = "4k3/8/8/8/8/8/4r3/2Q1K3 w - - 0 1";
+        let pos = Position::from_fen(fen).unwrap();
+        assert!(pos.in_check());
+        assert!(Evaluate::evaluate_pos(&pos) > 0);
+        assert_eq!(
+            try_null(fen, node(R + 1, 1, 0, NullMovePruningState::ALLOWED)),
+            (None, 0)
+        );
+    }
+
+    #[test]
+    fn null_move_is_skipped_with_only_king_and_pawns() {
+        // White is a pawn up, but has nothing except king and pawns: zugzwang is likely
+        let fen = "4k3/8/8/8/8/8/4PP2/4K3 w - - 0 1";
+        assert!(Evaluate::evaluate_pos(&Position::from_fen(fen).unwrap()) > -500);
+        assert_eq!(
+            try_null(fen, node(R + 1, 1, -500, NullMovePruningState::ALLOWED)),
+            (None, 0)
+        );
+    }
+
+    #[test]
+    fn only_the_side_to_move_counts_for_the_pawn_rule() {
+        // Black has only king and pawns, but it is White (with a queen) to move
+        let fen = "4k3/4pp2/8/8/8/8/8/3QK3 w - - 0 1";
+        let (result, _) = try_null(fen, node(R + 1, 1, 0, NullMovePruningState::ALLOWED));
+        assert_eq!(result, Some(0));
+    }
+
+    #[test]
+    fn null_move_is_skipped_too_close_to_the_horizon() {
+        assert_eq!(
+            try_null(QUEEN_UP, node(R, 1, 0, NullMovePruningState::ALLOWED)),
+            (None, 0)
+        );
+        assert!(
+            try_null(QUEEN_UP, node(R + 1, 1, 0, NullMovePruningState::ALLOWED))
+                .0
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn null_move_is_skipped_when_eval_is_below_beta() {
+        let eval = Evaluate::evaluate_pos(&Position::from_fen(QUEEN_UP).unwrap());
+        assert_eq!(
+            try_null(
+                QUEEN_UP,
+                node(R + 1, 1, eval + 1, NullMovePruningState::ALLOWED)
+            ),
+            (None, 0)
+        );
+    }
+
+    #[test]
+    fn null_move_is_never_tried_twice_in_a_row() {
+        // a node reached by a null move is ONGOING and must not pass again
+        assert_eq!(
+            try_null(QUEEN_UP, node(R + 1, 1, 0, NullMovePruningState::ONGOING)),
+            (None, 0)
+        );
+    }
+
+    #[test]
+    fn null_move_restores_the_position() {
+        let mut search = Search::default();
+        let mut pos = Position::from_fen(QUEEN_UP).unwrap();
+        let (fen, hash, history) = (pos.to_fen(), pos.hash, pos.history.len());
+        let eval = Evaluate::evaluate_pos(&pos);
+        search.null_move_pruning(
+            eval,
+            &mut pos,
+            node(R + 3, 1, 0, NullMovePruningState::ALLOWED),
+            &no_stop(),
+        );
+        assert_eq!(pos.to_fen(), fen);
+        assert_eq!(pos.hash, hash);
+        assert_eq!(pos.history.len(), history);
+    }
+
+    #[test]
+    fn a_null_move_cutoff_is_stored_as_a_lower_bound() {
+        let mut search = Search::default();
+        let mut pos = Position::from_fen(QUEEN_UP).unwrap();
+        let eval = Evaluate::evaluate_pos(&pos);
+        let result = search.null_move_pruning(
+            eval,
+            &mut pos,
+            node(R + 2, 1, 0, NullMovePruningState::ALLOWED),
+            &no_stop(),
+        );
+        assert_eq!(result, Some(0));
+        let entry = search.transposition_table[Search::get_table_index(pos.hash)];
+        assert_eq!(entry.key, pos.hash);
+        assert_eq!(entry.bound, AlphaBetaBound::Lower);
+        assert_eq!(entry.depth as usize, R + 2);
+        assert_eq!(entry.score, 0);
+    }
+
+    #[test]
+    fn a_stopped_null_move_search_never_cuts_off() {
+        // a node limit of 0 stops the search at the first node below the null move
+        let mut search = Search::default();
+        search.can_stop = true;
+        search.nodes_limit = 0;
+        let mut pos = Position::from_fen(QUEEN_UP).unwrap();
+        let eval = Evaluate::evaluate_pos(&pos);
+        let result = search.null_move_pruning(
+            eval,
+            &mut pos,
+            node(R + 2, 1, 0, NullMovePruningState::ALLOWED),
+            &no_stop(),
+        );
+        assert!(search.stopped);
+        assert_eq!(result, None);
+        let entry = search.transposition_table[Search::get_table_index(pos.hash)];
+        assert_ne!(entry.key, pos.hash, "nothing may be stored after a stop");
+    }
+
+    fn best_move(fen: &str, depth: usize) -> String {
+        let mut pos = Position::from_fen(fen).unwrap();
+        let limits = SearchLimits {
+            depth: Some(depth),
+            nodes: None,
+            soft_deadline: None,
+            hard_deadline: None,
+            start_time: Instant::now(),
+        };
+        let (mv, _) = Search::default().search(&mut pos, &limits, &no_stop(), true);
+        mv.unwrap().to_uci().unwrap()
+    }
+
+    #[test]
+    fn null_move_still_finds_a_quiet_winning_move_in_zugzwang() {
+        // the classic null-move zugzwang test: only Rf1 wins, because it leaves Black
+        // with nothing but pawn moves; a null move here would hide the zugzwang
+        assert_eq!(
+            best_move("8/8/p1p5/1p5p/1P5p/8/PPP2K1p/4R1rk w - - 0 1", 14),
+            "e1f1"
+        );
+    }
+
+    #[test]
+    fn null_move_still_finds_short_mates() {
+        // a back-rank mate and Scholar's mate
+        assert_eq!(
+            best_move("6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1", 6),
+            "d1d8"
+        );
+        assert_eq!(
+            best_move(
+                "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+                6
+            ),
+            "h5f7"
+        );
+    }
+}

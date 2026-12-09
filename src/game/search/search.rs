@@ -8,6 +8,7 @@ use crate::{
     dto::{
         go_params::SearchLimits,
         move_flag::MoveFlag::{self},
+        move_list::MoveList,
         moves::Move,
         search_params::{
             NullMovePruningState::{self},
@@ -204,6 +205,8 @@ impl Search {
             ..params
         };
 
+        let mut quiet_moves_history: MoveList = MoveList::default();
+
         let in_check = pos.in_check();
         for (i, mv) in moves.into_iter().enumerate() {
             let flag = mv.get_flag().unwrap();
@@ -234,6 +237,10 @@ impl Search {
             } else {
                 depth
             };
+
+            if is_quiet {
+                quiet_moves_history.push(mv);
+            }
 
             let new_eval = if i == 0 {
                 -self
@@ -294,7 +301,7 @@ impl Search {
                 best_move = Some(mv);
             }
             if alpha >= beta {
-                self.store_history(pos, mv, depth - current_depth);
+                self.store_history(pos, mv, depth - current_depth, &quiet_moves_history);
                 self.store_killer(mv, ply);
                 break;
             }
@@ -1922,5 +1929,61 @@ mod tests {
         let line = search.get_info(1, 0, Instant::now(), &mut pos);
         assert!(line.ends_with(" pv "), "{line}");
         assert_eq!(pos.to_fen(), Position::from_fen(START).unwrap().to_fen());
+    }
+
+    #[test]
+    fn a_search_stopped_at_any_moment_returns_a_legal_move() {
+        // The node limit is only checked every 4,096 nodes, so each multiple of 4,096
+        // stops the search at a different point: inside a depth, inside an aspiration
+        // re-search, or right after a depth. Whatever the point, the answer must be a
+        // legal move and the position must be restored.
+        let positions = [
+            START,
+            KIWIPETE,
+            // middlegame from a real game, where aspiration re-searches happen
+            "8/p1kr3p/2n5/2B2Q2/5P2/2P2K2/P1P3PP/3r4 w - - 5 36",
+            // a mate is found: the window switches to full
+            "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1",
+            // only one legal move
+            "8/8/8/8/8/2k5/8/K1q5 w - - 0 1",
+        ];
+        let step = NODES_CHECK_MASK + 1;
+        for fen in positions {
+            for k in [1, 2, 3, 5, 8, 13] {
+                let mut pos = Position::from_fen(fen).unwrap();
+                let (mv, _) = Search::default().search(
+                    &mut pos,
+                    &limits(None, Some(k * step), None),
+                    &no_stop(),
+                    false,
+                );
+                let mv = mv.unwrap_or_else(|| panic!("{fen}: no move with {} nodes", k * step));
+                assert!(
+                    pos.get_legal_moves().iter().any(|m| *m == mv),
+                    "{fen}: {} is not legal",
+                    mv.to_uci().unwrap()
+                );
+                assert_eq!(pos.to_fen(), Position::from_fen(fen).unwrap().to_fen());
+            }
+        }
+    }
+
+    #[test]
+    fn a_search_stopped_from_another_thread_at_any_moment_returns_a_legal_move() {
+        for delay_ms in [0, 1, 2, 5, 10, 20, 40, 80] {
+            let stop = no_stop();
+            let setter = Arc::clone(&stop);
+            let handle = std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+                setter.store(true, std::sync::atomic::Ordering::Relaxed);
+            });
+            let mut pos = Position::from_fen(KIWIPETE).unwrap();
+            let (mv, _) =
+                Search::default().search(&mut pos, &limits(None, None, None), &stop, false);
+            handle.join().unwrap();
+            let mv = mv.unwrap_or_else(|| panic!("no move after {delay_ms} ms"));
+            assert!(pos.get_legal_moves().iter().any(|m| *m == mv));
+            assert_eq!(pos.to_fen(), Position::from_fen(KIWIPETE).unwrap().to_fen());
+        }
     }
 }

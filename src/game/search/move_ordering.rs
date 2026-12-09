@@ -1,5 +1,5 @@
 use crate::{
-    dto::{move_flag::MoveFlag, moves::Move, piece::Piece, square::SquareValue},
+    dto::{color::Color, move_flag::MoveFlag, moves::Move, piece::Piece, square::SquareValue},
     game::{position::Position, search::search::Search},
     utils::consts::{CAPTURE_SCORE, HISTORY_MAX, KILLER_1_SCORE, KILLER_2_SCORE},
 };
@@ -33,15 +33,31 @@ impl Search {
             + promotion_bonus
     }
 
-    pub(super) fn store_history(&mut self, pos: &Position, mv: Move, depth: usize) {
+    pub(super) fn store_history(
+        &mut self,
+        pos: &Position,
+        mv: Move,
+        depth: usize,
+        move_history: &[Move],
+    ) {
         let flag = mv.get_flag().unwrap();
         if flag.is_capture() || flag.is_promotion() {
             return; // only quiet moves: captures are ordered by MVV-LVA
         }
-        let bonus = (depth * depth) as i32;
+        let bonus = ((depth * depth) as i32).min(HISTORY_MAX);
         let entry = &mut self.history[pos.turn as usize][mv.get_from_sq() as usize]
             [mv.get_to_sq() as usize];
-        *entry = (*entry + bonus).min(HISTORY_MAX);
+        *entry += bonus - *entry * bonus.abs() / HISTORY_MAX;
+
+        for m in move_history {
+            if mv == *m {
+                continue;
+            }
+            let to = m.get_to_sq().get_square().value;
+            let from = m.get_from_sq().get_square().value;
+            let entry = &mut self.history[pos.turn as usize][from as usize][to as usize];
+            *entry += -bonus - *entry * bonus.abs() / HISTORY_MAX;
+        }
     }
 
     /// Remembers a quiet move that caused a beta cutoff at `ply`.

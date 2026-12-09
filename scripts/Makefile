@@ -3,6 +3,8 @@
 #   make base               build the baseline from a git ref (default: HEAD) into $(SPRT_DIR)/shiny_base
 #   make base BASE=abc123   build the baseline from a specific commit, branch or tag
 #   make new                build the working tree (uncommitted changes included) into $(SPRT_DIR)/shiny_new
+#   make new NEW=abc123     build a commit, branch or tag into $(SPRT_DIR)/shiny_new instead
+#   make sprt NEW=abc123    run SPRT with that commit as new (working tree untouched)
 #   make sprt               build new, then run SPRT new vs base
 #   make sprt ELO1=10       same, with bounds [0, 10]
 #   make sanity             base vs base: should not pass (checks the setup and time losses)
@@ -13,6 +15,7 @@ SPRT_DIR    ?= $(HOME)/Desktop/sprt
 FASTCHESS   ?= $(HOME)/Desktop/fastchess/fastchess
 BOOK        ?= $(SPRT_DIR)/UHO_Lichess_4852_v1.epd
 BASE        ?= HEAD
+NEW         ?=
 
 TC          ?= 8+0.08
 ROUNDS      ?= 20000
@@ -29,6 +32,7 @@ REPO        := $(shell git rev-parse --show-toplevel)
 BASE_BIN    := $(SPRT_DIR)/shiny_base
 NEW_BIN     := $(SPRT_DIR)/shiny_new
 BASE_SRC    := $(SPRT_DIR)/base-src
+NEW_SRC     := $(SPRT_DIR)/new-src
 
 FASTCHESS_ARGS = \
 	-each tc=$(TC) \
@@ -54,16 +58,27 @@ base:
 	@echo "baseline = $$(cat $(SPRT_DIR)/base.commit)"
 
 # Builds the current working tree, including uncommitted changes.
+# With NEW=<commit>, builds that commit instead, like 'base' does.
 new:
 	@mkdir -p $(SPRT_DIR)
+ifeq ($(NEW),)
 	cd $(REPO) && cargo build --release
 	bin=$$(sed -n 's/^name *= *"\(.*\)"/\1/p' $(REPO)/Cargo.toml | head -1) && \
 		cp $(REPO)/target/release/$$bin $(NEW_BIN)
+	@echo "working tree" > $(SPRT_DIR)/new.commit
+else
+	rm -rf $(NEW_SRC) && mkdir -p $(NEW_SRC)
+	git -C $(REPO) archive $(NEW) | tar -x -C $(NEW_SRC)
+	cd $(NEW_SRC) && CARGO_TARGET_DIR=$(SPRT_DIR)/new-target cargo build --release
+	bin=$$(sed -n 's/^name *= *"\(.*\)"/\1/p' $(NEW_SRC)/Cargo.toml | head -1) && \
+		cp $(SPRT_DIR)/new-target/release/$$bin $(NEW_BIN)
+	@git -C $(REPO) rev-parse --short $(NEW) > $(SPRT_DIR)/new.commit
+endif
 
 sprt: new
 	@test -x $(BASE_BIN) || { echo "no baseline: run 'make base' first"; exit 1; }
 	@test -f $(BOOK) || { echo "opening book not found: $(BOOK)"; exit 1; }
-	@echo "new (working tree) vs base $$(cat $(SPRT_DIR)/base.commit 2>/dev/null), bounds [$(ELO0), $(ELO1)], concurrency $(CONCURRENCY)"
+	@echo "new $$(cat $(SPRT_DIR)/new.commit) vs base $$(cat $(SPRT_DIR)/base.commit 2>/dev/null), bounds [$(ELO0), $(ELO1)], concurrency $(CONCURRENCY)"
 	$(FASTCHESS) \
 		-engine cmd=$(NEW_BIN) name=new \
 		-engine cmd=$(BASE_BIN) name=base \
