@@ -9,9 +9,13 @@ use crate::{
         go_params::SearchLimits,
         move_flag::MoveFlag::{self},
         moves::Move,
+        search_params::{
+            NullMovePruningState::{self},
+            SearchParams,
+        },
         transposition_cache_entry::{AlphaBetaBound, TranspositionCacheEntry},
     },
-    game::{evaluation::evaluate::Evaluate, position::Position, search::pruning::SearchUtils},
+    game::{evaluation::evaluate::Evaluate, position::Position},
     utils::consts::{
         INF_MATE_VALUE, MATE_VALUE, MAX_PLY, NODES_CHECK_MASK, ONE_YEAR, TRANSPOSITION_CACHE_SIZE,
     },
@@ -60,16 +64,20 @@ impl Search {
         }
     }
 
-    fn search_negamax(
+    pub(crate) fn search_negamax(
         &mut self,
         pos: &mut Position,
-        depth: usize,
-        current_depth: usize,
-        ply: i32,
-        mut alpha: i32,
-        beta: i32,
+        params: SearchParams,
         stop: &Arc<AtomicBool>,
     ) -> (Option<Move>, i32) {
+        let SearchParams {
+            depth,
+            current_depth,
+            ply,
+            mut alpha,
+            beta,
+            ..
+        } = params;
         if ply > 0 {
             self.set_stopped(stop);
             if self.stopped {
@@ -82,7 +90,20 @@ impl Search {
         }
 
         if depth == current_depth {
-            return (None, self.quiesce(pos, alpha, beta, ply, 0, stop));
+            return (
+                None,
+                self.quiesce(
+                    pos,
+                    SearchParams {
+                        qply: 0,
+                        alpha,
+                        beta,
+                        null_pruning_allowed: NullMovePruningState::ALLOWED,
+                        ..params
+                    },
+                    stop,
+                ),
+            );
         }
 
         self.nodes_counted += 1;
@@ -97,6 +118,11 @@ impl Search {
             && ply > 0
         {
             return (entry.best_move, self.score_from_tt(entry.score, ply));
+        }
+
+        let res = self.null_move_pruning(pos, params, stop);
+        if let Some(score) = res {
+            return (None, score);
         }
 
         let mut moves = pos.get_legal_moves();
@@ -135,7 +161,18 @@ impl Search {
             let undo_move = pos.make_move(mv, false);
 
             let new_eval = -self
-                .search_negamax(pos, depth, current_depth + 1, ply + 1, -beta, -alpha, stop)
+                .search_negamax(
+                    pos,
+                    SearchParams {
+                        current_depth: current_depth + 1,
+                        ply: ply + 1,
+                        alpha: -beta,
+                        beta: -alpha,
+                        null_pruning_allowed: NullMovePruningState::ALLOWED,
+                        ..params
+                    },
+                    stop,
+                )
                 .1;
             pos.unmake_move(undo_move);
 
@@ -161,26 +198,28 @@ impl Search {
             AlphaBetaBound::Exact // a move landed inside the window: exact score
         };
 
-        self.transposition_table[Search::get_table_index(pos.hash)] = TranspositionCacheEntry::new(
-            pos.hash,
-            best_move,
-            self.score_to_tt(alpha, ply),
-            (depth - current_depth) as u8,
-            bound,
-        );
+        if params.null_pruning_allowed != NullMovePruningState::ONGOING {
+            self.transposition_table[Search::get_table_index(pos.hash)] =
+                TranspositionCacheEntry::new(
+                    pos.hash,
+                    best_move,
+                    self.score_to_tt(alpha, ply),
+                    (depth - current_depth) as u8,
+                    bound,
+                );
+        }
 
         (best_move, alpha)
     }
 
-    fn quiesce(
-        &mut self,
-        pos: &mut Position,
-        mut alpha: i32,
-        beta: i32,
-        ply: i32,
-        qply: i32,
-        stop: &Arc<AtomicBool>,
-    ) -> i32 {
+    fn quiesce(&mut self, pos: &mut Position, params: SearchParams, stop: &Arc<AtomicBool>) -> i32 {
+        let SearchParams {
+            ply,
+            qply,
+            mut alpha,
+            beta,
+            ..
+        } = params;
         if qply > 0 {
             self.set_stopped(stop);
             if self.stopped {
@@ -238,15 +277,25 @@ impl Search {
         }
 
         if !in_check {
-            captures.retain(|f| SearchUtils::delta_pruning(f, eval, alpha, pos));
-            captures.retain(|f| SearchUtils::static_evaluation_exchange(f, pos));
+            captures.retain(|f| Self::delta_pruning(f, eval, alpha, pos));
+            captures.retain(|f| Self::static_evaluation_exchange(f, pos));
         }
 
         let mut best_move: Option<Move> = None;
 
         for capture in captures {
             let undo_move = pos.make_move(capture, false);
-            let score = -self.quiesce(pos, -beta, -alpha, ply + 1, qply + 1, stop);
+            let score = -self.quiesce(
+                pos,
+                SearchParams {
+                    ply: ply + 1,
+                    qply: qply + 1,
+                    alpha: -beta,
+                    beta: -alpha,
+                    ..params
+                },
+                stop,
+            );
 
             pos.unmake_move(undo_move);
 
@@ -329,7 +378,18 @@ impl Search {
                 break;
             }
 
-            let r = self.search_negamax(pos, i, 0, 0, -INF_MATE_VALUE, INF_MATE_VALUE, stop);
+            let r = self.search_negamax(
+                pos,
+                SearchParams {
+                    depth: i,
+                    current_depth: 0,
+                    ply: 0,
+                    alpha: -INF_MATE_VALUE,
+                    beta: INF_MATE_VALUE,
+                    ..Default::default()
+                },
+                stop,
+            );
             self.set_stopped(stop);
             if self.stopped {
                 break;
@@ -391,11 +451,14 @@ mod tests {
     fn below_root(pos: &mut Position, plies: usize) -> (Option<Move>, i32) {
         Search::default().search_negamax(
             pos,
-            plies + 1,
-            1,
-            1,
-            -INF_MATE_VALUE,
-            INF_MATE_VALUE,
+            SearchParams {
+                depth: plies + 1,
+                current_depth: 1,
+                ply: 1,
+                alpha: -INF_MATE_VALUE,
+                beta: INF_MATE_VALUE,
+                ..Default::default()
+            },
             &Arc::new(AtomicBool::new(false)),
         )
     }
@@ -404,10 +467,13 @@ mod tests {
         let mut pos = Position::from_fen(fen).unwrap();
         Search::default().quiesce(
             &mut pos,
-            -INF_MATE_VALUE,
-            INF_MATE_VALUE,
-            0,
-            0,
+            SearchParams {
+                ply: 0,
+                qply: 0,
+                alpha: -INF_MATE_VALUE,
+                beta: INF_MATE_VALUE,
+                ..Default::default()
+            },
             &Arc::new(AtomicBool::new(false)),
         )
     }
@@ -651,7 +717,17 @@ mod tests {
             return 0;
         }
         if depth == 0 {
-            return search.quiesce(pos, alpha, beta, ply, 0, &Arc::new(AtomicBool::new(false)));
+            return search.quiesce(
+                pos,
+                SearchParams {
+                    ply: ply,
+                    qply: 0,
+                    alpha: alpha,
+                    beta: beta,
+                    ..Default::default()
+                },
+                &Arc::new(AtomicBool::new(false)),
+            );
         }
         let moves = pos.get_legal_moves();
         if moves.is_empty() {
@@ -765,11 +841,14 @@ mod tests {
             TranspositionCacheEntry::new(pos.hash, None, 12345, 50, AlphaBetaBound::Exact);
         let (_, score) = search.search_negamax(
             &mut pos,
-            3,
-            1,
-            1,
-            -INF_MATE_VALUE,
-            INF_MATE_VALUE,
+            SearchParams {
+                depth: 3,
+                current_depth: 1,
+                ply: 1,
+                alpha: -INF_MATE_VALUE,
+                beta: INF_MATE_VALUE,
+                ..Default::default()
+            },
             &Arc::new(AtomicBool::new(false)),
         );
         assert_eq!(score, 12345);
@@ -784,11 +863,14 @@ mod tests {
             TranspositionCacheEntry::new(pos.hash ^ 1, None, 12345, 50, AlphaBetaBound::Exact);
         let (_, score) = search.search_negamax(
             &mut pos,
-            3,
-            1,
-            1,
-            -INF_MATE_VALUE,
-            INF_MATE_VALUE,
+            SearchParams {
+                depth: 3,
+                current_depth: 1,
+                ply: 1,
+                alpha: -INF_MATE_VALUE,
+                beta: INF_MATE_VALUE,
+                ..Default::default()
+            },
             &Arc::new(AtomicBool::new(false)),
         );
         assert_ne!(score, 12345);
@@ -804,11 +886,14 @@ mod tests {
             TranspositionCacheEntry::new(pos.hash, None, 12345, 1, AlphaBetaBound::Exact);
         let (_, score) = search.search_negamax(
             &mut pos,
-            3,
-            1,
-            1,
-            -INF_MATE_VALUE,
-            INF_MATE_VALUE,
+            SearchParams {
+                depth: 3,
+                current_depth: 1,
+                ply: 1,
+                alpha: -INF_MATE_VALUE,
+                beta: INF_MATE_VALUE,
+                ..Default::default()
+            },
             &Arc::new(AtomicBool::new(false)),
         );
         assert_ne!(score, 12345);
@@ -829,11 +914,14 @@ mod tests {
                 TranspositionCacheEntry::new(pos.hash, None, score, 50, bound);
             let (_, got) = search.search_negamax(
                 &mut pos,
-                3,
-                1,
-                1,
-                -1000,
-                1000,
+                SearchParams {
+                    depth: 3,
+                    current_depth: 1,
+                    ply: 1,
+                    alpha: -1000,
+                    beta: 1000,
+                    ..Default::default()
+                },
                 &Arc::new(AtomicBool::new(false)),
             );
             if used {
@@ -876,11 +964,14 @@ mod tests {
 
         let (mv, score) = search.search_negamax(
             &mut pos,
-            3,
-            1,
-            1,
-            -INF_MATE_VALUE,
-            INF_MATE_VALUE,
+            SearchParams {
+                depth: 3,
+                current_depth: 1,
+                ply: 1,
+                alpha: -INF_MATE_VALUE,
+                beta: INF_MATE_VALUE,
+                ..Default::default()
+            },
             &Arc::new(AtomicBool::new(false)),
         );
         assert_eq!(pos.to_fen(), fen_before);
@@ -911,11 +1002,14 @@ mod tests {
         let mut search = Search::default();
         let (_, got) = search.search_negamax(
             &mut pos,
-            3,
-            1,
-            1,
-            real + 100,
-            real + 200,
+            SearchParams {
+                depth: 3,
+                current_depth: 1,
+                ply: 1,
+                alpha: real + 100,
+                beta: real + 200,
+                ..Default::default()
+            },
             &Arc::new(AtomicBool::new(false)),
         );
         let entry = *slot(&mut search, &pos);
@@ -926,11 +1020,14 @@ mod tests {
         let mut search = Search::default();
         let (_, got) = search.search_negamax(
             &mut pos,
-            3,
-            1,
-            1,
-            real - 200,
-            real - 100,
+            SearchParams {
+                depth: 3,
+                current_depth: 1,
+                ply: 1,
+                alpha: real - 200,
+                beta: real - 100,
+                ..Default::default()
+            },
             &Arc::new(AtomicBool::new(false)),
         );
         let entry = *slot(&mut search, &pos);
@@ -945,11 +1042,14 @@ mod tests {
         let mut search = Search::default();
         let (_, got) = search.search_negamax(
             &mut pos,
-            3,
-            1,
-            1,
-            -INF_MATE_VALUE,
-            INF_MATE_VALUE,
+            SearchParams {
+                depth: 3,
+                current_depth: 1,
+                ply: 1,
+                alpha: -INF_MATE_VALUE,
+                beta: INF_MATE_VALUE,
+                ..Default::default()
+            },
             &Arc::new(AtomicBool::new(false)),
         );
         let entry = *slot(&mut search, &pos);
@@ -967,11 +1067,14 @@ mod tests {
         search
             .search_negamax(
                 pos,
-                ply_u + plies,
-                ply_u,
-                ply,
-                -INF_MATE_VALUE,
-                INF_MATE_VALUE,
+                SearchParams {
+                    depth: ply_u + plies,
+                    current_depth: ply_u,
+                    ply: ply,
+                    alpha: -INF_MATE_VALUE,
+                    beta: INF_MATE_VALUE,
+                    ..Default::default()
+                },
                 &Arc::new(AtomicBool::new(false)),
             )
             .1
@@ -1036,11 +1139,14 @@ mod tests {
             TranspositionCacheEntry::new(pos.hash, None, MATE_VALUE - 1, 50, AlphaBetaBound::Lower);
         let (_, got) = search.search_negamax(
             &mut pos,
-            5,
-            3,
-            3,
-            MATE_VALUE - 10,
-            MATE_VALUE - 3,
+            SearchParams {
+                depth: 5,
+                current_depth: 3,
+                ply: 3,
+                alpha: MATE_VALUE - 10,
+                beta: MATE_VALUE - 3,
+                ..Default::default()
+            },
             &Arc::new(AtomicBool::new(false)),
         );
         // there is no real mate here, so the search fails low and returns alpha
@@ -1152,11 +1258,14 @@ mod tests {
         search.killer_moves[1] = [Some(foreign), Some(foreign)];
         let (_, score) = search.search_negamax(
             &mut pos,
-            4,
-            1,
-            1,
-            -INF_MATE_VALUE,
-            INF_MATE_VALUE,
+            SearchParams {
+                depth: 4,
+                current_depth: 1,
+                ply: 1,
+                alpha: -INF_MATE_VALUE,
+                beta: INF_MATE_VALUE,
+                ..Default::default()
+            },
             &Arc::new(AtomicBool::new(false)),
         );
         assert_eq!(score, below_root(&mut pos, 3).1);
@@ -1485,11 +1594,14 @@ mod tests {
         by_hand.nodes_counted = 0;
         by_hand.search_negamax(
             &mut pos,
-            2,
-            0,
-            0,
-            -INF_MATE_VALUE,
-            INF_MATE_VALUE,
+            SearchParams {
+                depth: 2,
+                current_depth: 0,
+                ply: 0,
+                alpha: -INF_MATE_VALUE,
+                beta: INF_MATE_VALUE,
+                ..Default::default()
+            },
             &no_stop(),
         );
         let depth_two = by_hand.nodes_counted;
