@@ -8,15 +8,11 @@ use crate::{
     dto::{
         go_params::SearchLimits,
         move_flag::MoveFlag::{self},
-        move_list::MoveList,
         moves::Move,
-        piece::Piece,
-        square::SquareValue,
         transposition_cache_entry::{AlphaBetaBound, TranspositionCacheEntry},
     },
-    game::{evaluation::evaulate::Evaluate, position::Position},
+    game::{evaluation::evaluate::Evaluate, position::Position},
     utils::{
-        benchmark::BENCHMARK_POSITIONS,
         consts::{
             INF_MATE_VALUE, MATE_VALUE, MAX_PLY, NODES_CHECK_MASK, ONE_YEAR,
             TRANSPOSITION_CACHE_SIZE,
@@ -25,12 +21,6 @@ use crate::{
     },
 };
 
-/// Move-ordering score for the first killer move of a ply. Above quiet moves (score <= 0)
-/// and below most captures (pawn takes pawn is 9).
-const KILLER_1_SCORE: i32 = 8;
-/// Move-ordering score for the second killer move of a ply.
-const KILLER_2_SCORE: i32 = 7;
-
 #[derive(Debug)]
 pub struct Search {
     pub transposition_table: Box<[TranspositionCacheEntry]>,
@@ -38,7 +28,7 @@ pub struct Search {
     /// Slot 0 is the most recent.
     pub killer_moves: [[Option<Move>; 2]; MAX_PLY as usize],
     pub nodes_limit: u64,   // Limit for nodes to be searched
-    pub nodes_counted: u64, // Nodes evaluted in search
+    pub nodes_counted: u64, // Nodes evaluated in search
     pub hard_deadline: Instant,
     pub stopped: bool,
     pub can_stop: bool,
@@ -60,84 +50,6 @@ impl Default for Search {
 }
 
 impl Search {
-    fn get_table_index(hash: u64) -> usize {
-        (hash as usize & (TRANSPOSITION_CACHE_SIZE - 1)) as usize
-    }
-
-    fn score_to_tt(&self, score: i32, ply: i32) -> i32 {
-        if score > (MATE_VALUE - MAX_PLY) {
-            return score + ply; // we're mating: remove the plies above this position
-        }
-        if score < -MATE_VALUE + MAX_PLY {
-            return score - ply; // we're being mated
-        }
-        score // normal scores are unchanged
-    }
-
-    fn score_from_tt(&self, stored: i32, ply: i32) -> i32 {
-        if stored > MATE_VALUE - MAX_PLY {
-            return stored - ply; // add back this position's distance from the root
-        }
-        if stored < -MATE_VALUE + MAX_PLY {
-            return stored + ply;
-        }
-        stored
-    }
-
-    fn get_mvv_lva_value(pos: &Position, m1: Move) -> i32 {
-        if m1.get_flag().unwrap() == MoveFlag::EnPassantCapture {
-            return 9;
-        }
-        let promotion_bonus = match m1.get_flag().unwrap() {
-            MoveFlag::BishopPromotion | MoveFlag::BishopPromotionCapture => {
-                Piece::BlackBishop.get_value() * 10
-            }
-            MoveFlag::KnightPromotion | MoveFlag::KnightPromotionCapture => {
-                Piece::BlackKnight.get_value() * 10
-            }
-            MoveFlag::RookPromotion | MoveFlag::RookPromotionCapture => {
-                Piece::BlackRook.get_value() * 10
-            }
-            MoveFlag::QueenPromotion | MoveFlag::QueenPromotionCapture => {
-                Piece::BlackQueen.get_value() * 10
-            }
-            _ => 0,
-        };
-        pos.piece_at(SquareValue::new(m1.get_to_sq()).value)
-            .get_value()
-            * 10
-            - pos
-                .piece_at(SquareValue::new(m1.get_from_sq()).value)
-                .get_value()
-            + promotion_bonus
-    }
-
-    /// Remembers a quiet move that caused a beta cutoff at `ply`.
-    fn store_killer(&mut self, mv: Move, ply: i32) {
-        let flag = mv.get_flag().unwrap();
-        if flag.is_capture() || flag.is_promotion() {
-            return; // captures and promotions are already ordered by MVV-LVA
-        }
-        let Some(killers) = self.killer_moves.get_mut(ply as usize) else {
-            return;
-        };
-        if killers[0] != Some(mv) {
-            killers[1] = killers[0];
-            killers[0] = Some(mv);
-        }
-    }
-
-    /// MVV-LVA, with this ply's killer moves placed between captures and quiet moves.
-    fn get_move_order_value(pos: &Position, mv: Move, killers: [Option<Move>; 2]) -> i32 {
-        if killers[0] == Some(mv) {
-            KILLER_1_SCORE
-        } else if killers[1] == Some(mv) {
-            KILLER_2_SCORE
-        } else {
-            Self::get_mvv_lva_value(pos, mv)
-        }
-    }
-
     fn set_stopped(&mut self, stop: &Arc<AtomicBool>) {
         if !self.can_stop {
             self.stopped = false;
@@ -169,7 +81,7 @@ impl Search {
             }
         }
 
-        if ply > 0 && (pos.halfmoves >= 100 || pos.is_threefold_repitition()) {
+        if ply > 0 && (pos.halfmoves >= 100 || pos.is_threefold_repetition()) {
             return (None, 0);
         }
 
@@ -444,100 +356,6 @@ impl Search {
 
         result
     }
-
-    pub fn search_benchmark(&mut self, depth: u8) {
-        // Reset
-        self.killer_moves = [[None; 2]; MAX_PLY as usize];
-        self.nodes_limit = u64::MAX;
-        self.hard_deadline = Instant::now() + ONE_YEAR;
-        self.stopped = false;
-        self.can_stop = false;
-        self.nodes_counted = 0;
-
-        let dummy_stop = Arc::new(AtomicBool::new(false));
-        let start = Instant::now();
-        let deadline = Some(start + ONE_YEAR);
-
-        let limits: SearchLimits = SearchLimits {
-            depth: Some(depth.into()),
-            nodes: Some(u64::MAX),
-            soft_deadline: deadline,
-            hard_deadline: deadline,
-            start_time: start,
-        };
-
-        let benchmark_len = BENCHMARK_POSITIONS.len();
-        let mut nodes_counted = 0;
-        for i in 0..benchmark_len {
-            let fen = BENCHMARK_POSITIONS[i];
-            let mut positon = match Position::from_fen(fen) {
-                Ok(pos) => pos,
-                Err(e) => panic!("Invalid fen in benchmark: {e} {fen}"),
-            };
-
-            self.transposition_table
-                .fill(TranspositionCacheEntry::default());
-
-            let _ = self.search(&mut positon, &limits, &dummy_stop, true);
-
-            let ms = start.elapsed().as_millis();
-            let nps = (self.nodes_counted as u128 * 1000) / max(ms, 1);
-            nodes_counted += self.nodes_counted;
-            println!("pos {i}/{benchmark_len}: {nodes_counted} nodes {nps} nps");
-        }
-        let ms = start.elapsed().as_millis();
-        let nps = (nodes_counted as u128 * 1000) / max(ms, 1);
-
-        println!("Total: {nodes_counted} nodes {nps} nps");
-    }
-
-    fn pv_dfs(&self, depth: u8, pos: &mut Position, move_list: &mut MoveList) {
-        if depth == 0 {
-            return;
-        }
-        let entry = self.transposition_table[Self::get_table_index(pos.hash)];
-        if entry.key != pos.hash {
-            return;
-        }
-
-        let best_move_option = entry.best_move;
-        if let Some(best_move) = best_move_option
-            && pos.get_legal_moves().contains(&best_move)
-        {
-            let undo_move = pos.make_move(best_move, false);
-            move_list.push(best_move);
-            self.pv_dfs(depth - 1, pos, move_list);
-            pos.unmake_move(undo_move);
-        }
-    }
-
-    fn get_info(&self, depth: u8, score: i32, start: Instant, pos: &mut Position) -> String {
-        let (score_type, score_value) = if score > MATE_VALUE - MAX_PLY {
-            ("mate", (MATE_VALUE - score + 1) / 2)
-        } else if score < -MATE_VALUE + MAX_PLY {
-            ("mate", -((MATE_VALUE + score) / 2))
-        } else {
-            ("cp", score)
-        };
-        let nodes = self.nodes_counted;
-        let ms = start.elapsed().as_millis();
-        let nps = (self.nodes_counted as u128 * 1000) / max(ms, 1);
-
-        // PV capped to depth 10
-        let mut move_list: MoveList = MoveList::new();
-        self.pv_dfs(10, pos, &mut move_list);
-        let pv: String = move_list
-            .as_slice()
-            .iter()
-            .map(|m| m.to_uci().unwrap())
-            .collect::<Vec<_>>()
-            .join(" ");
-
-        let line = format!(
-            "info depth {depth} score {score_type} {score_value} nodes {nodes} nps {nps} time {ms} pv {pv}"
-        );
-        line
-    }
 }
 
 #[cfg(test)]
@@ -707,7 +525,7 @@ mod tests {
                 "g1f3", "g8f6", "f3g1", "f6g8", "g1f3", "g8f6", "f3g1", "f6g8",
             ],
         );
-        assert!(pos.is_threefold_repitition());
+        assert!(pos.is_threefold_repetition());
         let (_, score) = below_root(&mut pos, 2);
         assert_eq!(score, 0);
     }
@@ -738,7 +556,7 @@ mod tests {
                 "g1f3", "g8f6", "f3g1", "f6g8", "g1f3", "g8f6", "f3g1", "f6g8",
             ],
         );
-        assert!(pos.is_threefold_repitition());
+        assert!(pos.is_threefold_repetition());
         let (mv, _) = search_to_depth(&mut search, &mut pos, 2);
         assert!(mv.is_some());
     }
@@ -833,7 +651,7 @@ mod tests {
         mut alpha: i32,
         beta: i32,
     ) -> i32 {
-        if ply > 0 && (pos.halfmoves >= 100 || pos.is_threefold_repitition()) {
+        if ply > 0 && (pos.halfmoves >= 100 || pos.is_threefold_repetition()) {
             return 0;
         }
         if depth == 0 {

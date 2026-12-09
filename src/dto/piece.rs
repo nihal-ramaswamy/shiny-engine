@@ -89,7 +89,7 @@ impl Piece {
         }
     }
 
-    // Used for zorbist indexing
+    // Used for zobrist indexing
     pub const fn to_index(&self) -> u8 {
         match self {
             Piece::WhitePawn => 0,

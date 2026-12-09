@@ -21,24 +21,6 @@ impl Position {
         self.pieces_on_board[to.value as usize] = piece_type;
     }
 
-    pub fn get_board_for_piece(&mut self, piece: Piece) -> &mut Board {
-        match piece {
-            Piece::WhitePawn => &mut self.w_pawns,
-            Piece::WhiteKnight => &mut self.w_knight,
-            Piece::WhiteBishop => &mut self.w_bishop,
-            Piece::WhiteRook => &mut self.w_rook,
-            Piece::WhiteQueen => &mut self.w_queen,
-            Piece::WhiteKing => &mut self.w_king,
-            Piece::BlackPawn => &mut self.b_pawns,
-            Piece::BlackKnight => &mut self.b_knight,
-            Piece::BlackBishop => &mut self.b_bishop,
-            Piece::BlackRook => &mut self.b_rook,
-            Piece::BlackQueen => &mut self.b_queen,
-            Piece::BlackKing => &mut self.b_king,
-            Piece::Empty => panic!("No board found for empty square"),
-        }
-    }
-
     fn promote_piece(
         &mut self,
         from_sq_value: SquareValue,

@@ -9,7 +9,7 @@ use crate::{
 pub struct SearchUtils;
 
 impl SearchUtils {
-    fn exlcude_moves(mv: Move, piece_at_to_sq: Piece) -> bool {
+    fn exclude_moves(mv: Move, piece_at_to_sq: Piece) -> bool {
         let mv_flag = mv.get_flag().unwrap();
         if mv_flag == MoveFlag::EnPassantCapture || mv_flag.is_promotion() {
             return true;
@@ -21,7 +21,7 @@ impl SearchUtils {
     }
     pub fn delta_pruning(mv: Move, eval: i32, alpha: i32, pos: &Position) -> bool {
         let to_sq_piece = pos.piece_at(SquareValue::new(mv.get_to_sq()).value);
-        if SearchUtils::exlcude_moves(mv, to_sq_piece) {
+        if SearchUtils::exclude_moves(mv, to_sq_piece) {
             return true;
         }
         let victim_value = to_sq_piece.get_value() * 100;
@@ -41,7 +41,7 @@ impl SearchUtils {
         let piece_from = pos.piece_at(from_sq.value);
         let piece_to = pos.piece_at(to_sq.value);
 
-        if SearchUtils::exlcude_moves(mv, piece_to) {
+        if SearchUtils::exclude_moves(mv, piece_to) {
             return true;
         }
         let gain = piece_to.get_value() - piece_from.get_value();

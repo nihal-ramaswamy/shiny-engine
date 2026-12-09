@@ -1,3 +1,15 @@
+use std::{
+    cmp::max,
+    sync::{Arc, atomic::AtomicBool},
+    time::Instant,
+};
+
+use crate::{
+    dto::{go_params::SearchLimits, transposition_cache_entry::TranspositionCacheEntry},
+    game::{position::Position, search::search::Search},
+    utils::consts::{MAX_PLY, ONE_YEAR},
+};
+
 // Benchmark positions copied from stockfish code.
 pub const BENCHMARK_POSITIONS: [&str; 307] = [
     "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
@@ -317,3 +329,51 @@ pub const BENCHMARK_POSITIONS: [&str; 307] = [
     // "bbqnnrkr/pppppppp/8/8/8/8/PPPPPPPP/BBQNNRKR w HFhf - 0 1 moves g2g3 d7d5 d2d4 c8h3 c1g5 e8d6 g5e7 f7f6",
     // "nqbnrkrb/pppppppp/8/8/8/8/PPPPPPPP/NQBNRKRB w KQkq - 0 1",
 ];
+
+impl Search {
+    pub fn search_benchmark(&mut self, depth: u8) {
+        // Reset
+        self.killer_moves = [[None; 2]; MAX_PLY as usize];
+        self.nodes_limit = u64::MAX;
+        self.hard_deadline = Instant::now() + ONE_YEAR;
+        self.stopped = false;
+        self.can_stop = false;
+        self.nodes_counted = 0;
+
+        let dummy_stop = Arc::new(AtomicBool::new(false));
+        let start = Instant::now();
+        let deadline = Some(start + ONE_YEAR);
+
+        let limits: SearchLimits = SearchLimits {
+            depth: Some(depth.into()),
+            nodes: Some(u64::MAX),
+            soft_deadline: deadline,
+            hard_deadline: deadline,
+            start_time: start,
+        };
+
+        let benchmark_len = BENCHMARK_POSITIONS.len();
+        let mut nodes_counted = 0;
+        for i in 0..benchmark_len {
+            let fen = BENCHMARK_POSITIONS[i];
+            let mut position = match Position::from_fen(fen) {
+                Ok(pos) => pos,
+                Err(e) => panic!("Invalid fen in benchmark: {e} {fen}"),
+            };
+
+            self.transposition_table
+                .fill(TranspositionCacheEntry::default());
+
+            let _ = self.search(&mut position, &limits, &dummy_stop, true);
+
+            let ms = start.elapsed().as_millis();
+            let nps = (self.nodes_counted as u128 * 1000) / max(ms, 1);
+            nodes_counted += self.nodes_counted;
+            println!("pos {i}/{benchmark_len}: {nodes_counted} nodes {nps} nps");
+        }
+        let ms = start.elapsed().as_millis();
+        let nps = (nodes_counted as u128 * 1000) / max(ms, 1);
+
+        println!("Total: {nodes_counted} nodes {nps} nps");
+    }
+}

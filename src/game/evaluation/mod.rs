@@ -1,1 +1,1 @@
-pub mod evaulate;
+pub mod evaluate;
