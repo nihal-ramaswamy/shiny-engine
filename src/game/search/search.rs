@@ -224,7 +224,7 @@ impl Search {
         let original_alpha = alpha;
 
         for mv in moves {
-            let undo_move = pos.make_move(mv);
+            let undo_move = pos.make_move(mv, false);
 
             let new_eval = -self
                 .search_negamax(pos, depth, current_depth + 1, ply + 1, -beta, -alpha, stop)
@@ -337,7 +337,7 @@ impl Search {
         let mut best_move: Option<Move> = None;
 
         for capture in captures {
-            let undo_move = pos.make_move(capture);
+            let undo_move = pos.make_move(capture, false);
             let score = -self.quiesce(pos, -beta, -alpha, ply + 1, qply + 1, stop);
 
             pos.unmake_move(undo_move);
@@ -504,7 +504,7 @@ impl Search {
         if let Some(best_move) = best_move_option
             && pos.get_legal_moves().contains(&best_move)
         {
-            let undo_move = pos.make_move(best_move);
+            let undo_move = pos.make_move(best_move, false);
             move_list.push(best_move);
             self.pv_dfs(depth - 1, pos, move_list);
             pos.unmake_move(undo_move);
@@ -605,7 +605,7 @@ mod tests {
                 .into_iter()
                 .find(|m| m.to_uci().as_deref() == Some(*uci))
                 .unwrap_or_else(|| panic!("{uci} is not legal"));
-            pos.make_move(mv);
+            pos.make_move(mv, false);
         }
     }
 
@@ -844,7 +844,7 @@ mod tests {
             return if pos.in_check() { -MATE_VALUE + ply } else { 0 };
         }
         for mv in moves {
-            let undo = pos.make_move(mv);
+            let undo = pos.make_move(mv, false);
             let score = -reference(search, pos, depth - 1, ply + 1, -beta, -alpha);
             pos.unmake_move(undo);
             alpha = max(alpha, score);

@@ -50,6 +50,8 @@ pub struct Position {
     pub hash: u64,
 
     pieces_on_board: [Piece; 64],
+
+    plies_from_null: u32,
 }
 
 // starting position of pieces
@@ -150,6 +152,7 @@ impl Default for Position {
             history: vec![],
             hash: 0,
             pieces_on_board: [Piece::Empty; 64],
+            plies_from_null: 0,
         };
         pos.pieces_on_board = pos.read_pieces_on_board();
         pos.hash = ZobristKeys::generate_hash(&pos);
@@ -402,7 +405,13 @@ impl Position {
     }
 
     pub fn is_threefold_repitition(&self) -> bool {
-        self.history.iter().filter(|h| **h == self.hash).count() >= 3
+        let window = self.halfmoves.min(self.plies_from_null) as usize + 1;
+        let start = self.history.len().saturating_sub(window);
+        self.history[start..]
+            .iter()
+            .filter(|h| **h == self.hash)
+            .count()
+            >= 3
     }
 
     pub fn is_insufficient_material(&self) -> bool {

@@ -69,12 +69,30 @@ impl Position {
         self.get_board_for_piece(piece)
     }
 
-    pub fn make_move(&mut self, mv: Move) -> UndoMove {
+    // Null move: Clear en passant, flip side, update hash
+    pub fn make_move(&mut self, mv: Move, is_null_move: bool) -> UndoMove {
         let old_hash = self.hash;
         let old_castling_rights = self.castling_rights;
         let old_en_passant = self.en_passant;
         let old_halfmoves = self.halfmoves;
         let old_en_passant_key = ZobristKeys::en_passant(self);
+        let old_plies_from_null = self.plies_from_null;
+
+        if is_null_move {
+            self.en_passant = Board::empty_board();
+            self.turn = !self.turn;
+            self.halfmoves += 1;
+            self.hash = ZobristKeys::update_hash_null_move(old_hash, old_en_passant_key, self);
+            self.history.push(self.hash);
+            self.plies_from_null = 0;
+            return UndoMove::new_null_move(
+                old_en_passant,
+                old_halfmoves,
+                old_hash,
+                old_plies_from_null,
+            );
+        }
+        self.plies_from_null += 1;
 
         let move_flag: MoveFlag = mv.get_flag().unwrap();
 
@@ -420,8 +438,15 @@ impl Position {
     pub fn unmake_move(&mut self, undo_move: UndoMove) {
         self.hash = undo_move.hash;
         self.en_passant = undo_move.en_passant;
-        self.halfmoves = undo_move.halfmoves;
         self.history.pop();
+        self.halfmoves = undo_move.halfmoves;
+
+        if undo_move.is_null_move {
+            self.turn = !self.turn;
+            self.plies_from_null = undo_move.plies_from_null;
+            return;
+        }
+        self.plies_from_null -= 1;
 
         let move_flag: MoveFlag = undo_move.mv.get_flag().unwrap();
 

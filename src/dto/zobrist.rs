@@ -221,6 +221,18 @@ impl ZobristKeys {
         hash
     }
 
+    pub fn update_hash_null_move(
+        hash_before: u64,
+        en_passant_key_before: u64,
+        after: &Position,
+    ) -> u64 {
+        let keys = &*ZOBRIST;
+        let mut hash = hash_before;
+        hash ^= keys.black_to_move;
+        hash ^= en_passant_key_before ^ keys.en_passant_key(after);
+        hash
+    }
+
     fn is_white(piece: Piece) -> bool {
         piece.to_index() < 6
     }

@@ -341,7 +341,7 @@ impl Position {
         let mut moves = self.get_pseudo_legal_moves(turn);
 
         moves.retain(|f| {
-            let undo_move = self.make_move(f);
+            let undo_move = self.make_move(f, false);
             let own_king_square =
                 Board::get_square_set(if turn { self.w_king } else { self.b_king });
             let flag = self.is_square_attacked(own_king_square, !turn);
@@ -356,7 +356,7 @@ impl Position {
         let mut moves = self.get_pseudo_legal_moves(turn);
 
         moves.retain(|f| {
-            let undo_move = self.make_move(f);
+            let undo_move = self.make_move(f, false);
 
             let own_king_square =
                 Board::get_square_set(if turn { self.w_king } else { self.b_king });
@@ -376,7 +376,7 @@ impl Position {
         let mut moves = self.get_pseudo_legal_moves(turn);
 
         moves.retain(|f| {
-            let undo_move = self.make_move(f);
+            let undo_move = self.make_move(f, false);
 
             let own_king_square =
                 Board::get_square_set(if turn { self.w_king } else { self.b_king });
@@ -410,7 +410,7 @@ mod tests {
         }
         let mut count = 0;
         for mv in pos.get_legal_moves() {
-            let undo_move = pos.make_move(mv);
+            let undo_move = pos.make_move(mv, false);
             count += perft_recursive(pos, depth - 1);
             pos.unmake_move(undo_move);
         }

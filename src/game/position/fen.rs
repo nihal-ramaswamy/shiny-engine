@@ -138,6 +138,7 @@ impl Position {
             history: vec![],
             hash: 0,
             pieces_on_board: [Piece::Empty; 64],
+            plies_from_null: 0,
         };
 
         pos.hash = ZobristKeys::generate_hash(&pos);

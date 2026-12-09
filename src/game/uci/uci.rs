@@ -153,7 +153,7 @@ impl Uci {
                 .find(|mv| mv.to_uci().as_deref() == Some(text));
             match mv {
                 Some(mv) => {
-                    position.make_move(mv);
+                    position.make_move(mv, false);
                 }
                 None => {
                     println!("info string illegal move {text}");
