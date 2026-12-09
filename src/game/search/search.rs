@@ -17,7 +17,8 @@ use crate::{
     },
     game::{evaluation::evaluate::Evaluate, position::Position},
     utils::consts::{
-        INF_MATE_VALUE, MATE_VALUE, MAX_PLY, NODES_CHECK_MASK, ONE_YEAR, TRANSPOSITION_CACHE_SIZE,
+        INF_MATE_VALUE, LMR_MIN_DEPTH, LMR_MIN_MOVES, LMR_REDUCTION, MATE_VALUE, MAX_PLY,
+        NODES_CHECK_MASK, ONE_YEAR, TRANSPOSITION_CACHE_SIZE,
     },
 };
 
@@ -157,23 +158,70 @@ impl Search {
 
         let original_alpha = alpha;
 
-        for mv in moves {
-            let undo_move = pos.make_move(mv, false);
+        let child = |child_depth: usize, alpha_child: i32, beta_child: i32| SearchParams {
+            current_depth: child_depth,
+            ply: ply + 1,
+            alpha: alpha_child,
+            beta: beta_child,
+            null_pruning_allowed: NullMovePruningState::ALLOWED,
+            ..params
+        };
 
-            let new_eval = -self
-                .search_negamax(
-                    pos,
-                    SearchParams {
-                        current_depth: current_depth + 1,
-                        ply: ply + 1,
-                        alpha: -beta,
-                        beta: -alpha,
-                        null_pruning_allowed: NullMovePruningState::ALLOWED,
-                        ..params
-                    },
-                    stop,
-                )
-                .1;
+        let in_check = pos.in_check();
+        for (i, mv) in moves.into_iter().enumerate() {
+            let flag = mv.get_flag().unwrap();
+            let is_quiet = !flag.is_capture() && !flag.is_promotion();
+            let is_killer = killers.contains(&Some(mv));
+
+            let undo_move = pos.make_move(mv, false);
+            let gives_check = pos.in_check();
+
+            let new_eval = if i == 0 {
+                -self
+                    .search_negamax(
+                        pos,
+                        SearchParams {
+                            current_depth: current_depth + 1,
+                            ply: ply + 1,
+                            alpha: -beta,
+                            beta: -alpha,
+                            null_pruning_allowed: NullMovePruningState::ALLOWED,
+                            ..params
+                        },
+                        stop,
+                    )
+                    .1
+            } else {
+                let reduce = i >= LMR_MIN_MOVES
+                    && depth - current_depth >= LMR_MIN_DEPTH
+                    && is_quiet
+                    && !is_killer
+                    && !in_check
+                    && !gives_check;
+                let mut score = alpha + 1;
+                // LMR Reduction
+                if reduce {
+                    score = -self
+                        .search_negamax(
+                            pos,
+                            child(current_depth + 1 + LMR_REDUCTION, -alpha - 1, -alpha),
+                            stop,
+                        )
+                        .1;
+                }
+                // PVS
+                if score > alpha {
+                    score = -self
+                        .search_negamax(pos, child(current_depth + 1, -alpha - 1, -alpha), stop)
+                        .1;
+                }
+                if score > alpha && score < beta {
+                    score = -self
+                        .search_negamax(pos, child(current_depth + 1, -beta, -alpha), stop)
+                        .1;
+                }
+                score
+            };
             pos.unmake_move(undo_move);
 
             self.set_stopped(stop);
@@ -400,6 +448,10 @@ impl Search {
 
             if !is_benchmark {
                 println!("{}", self.get_info(i as u8, r.1, limits.start_time, pos));
+            }
+
+            if self.nodes_counted >= self.nodes_limit || Instant::now() >= self.hard_deadline {
+                break;
             }
 
             // Do not start a new depth if half the soft deadline has passed
@@ -773,8 +825,9 @@ mod tests {
 
     #[test]
     fn table_gives_the_same_scores_as_plain_alpha_beta() {
-        // also catches iterative deepening getting stuck: the start position scores 0 at
-        // depth 2 and 35 at depth 3, so a search that stops deepening fails at depth 3
+        // LMR reduces moves once LMR_MIN_DEPTH plies are left, which changes scores on
+        // purpose, so only compare at depths where it can't apply. Below that, PVS and the
+        // table must still give exactly the plain alpha-beta score
         for (fen, max_depth) in [
             (START, 3),
             (KIWIPETE, 2),
@@ -792,7 +845,7 @@ mod tests {
                 2,
             ),
         ] {
-            for depth in 1..=max_depth {
+            for depth in 1..=max_depth.min(LMR_MIN_DEPTH - 1) {
                 assert_eq!(
                     search_fen(fen, depth).1,
                     reference_fen(fen, depth),
@@ -1397,8 +1450,9 @@ mod tests {
 
     #[test]
     fn a_stopped_depth_does_not_replace_the_last_finished_one() {
-        // 2,500 nodes finish depth 1 of the start position but stop partway through a
-        // later depth: the result must be a complete depth's answer
+        // 2,500 nodes finish depth 1 of the start position but run out before depth 6:
+        // the search stops either partway through a depth or right after one, and the
+        // result must be a complete depth's answer
         let mut pos = Position::from_fen(START).unwrap();
         let mut search = Search::default();
         let (mv, score) = search.search(
@@ -1408,7 +1462,7 @@ mod tests {
             false,
         );
         assert!(
-            search.stopped,
+            search.stopped || search.nodes_counted >= 2_500,
             "the node limit should have stopped this search"
         );
         let finished: Vec<i32> = (1..=6)
@@ -1611,12 +1665,14 @@ mod tests {
 
     #[test]
     fn each_position_is_counted_once() {
-        // depth 1 from a position with a single legal move: the root, plus the one
+        // depth 1 from a position with a single legal move (Kxb2): the root, plus the one
         // position after that move, which goes straight to quiescence. With no
-        // captures or checks available there, that is exactly 2 positions
-        let fen = "7k/8/8/8/8/8/8/K7 w - - 0 1";
+        // captures or checks available there, that is exactly 2 positions. With more
+        // than one move, PVS re-searches would visit some positions twice
+        let fen = "7k/8/8/8/8/8/1q6/K7 w - - 0 1";
         let mut pos = Position::from_fen(fen).unwrap();
         let moves = pos.get_legal_moves().len() as u64;
+        assert_eq!(moves, 1);
         let mut search = Search::default();
         search_to_depth(&mut search, &mut pos, 1);
         // root + one node per root move (each a quiescence leaf with nothing to search)
