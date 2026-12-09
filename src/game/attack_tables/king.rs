@@ -1,5 +1,5 @@
 use crate::{
-    dto::{board::Board, direction::Direction, square::SquareValue},
+    dto::{board::Board, color::Color, direction::Direction, square::SquareValue},
     game::attack_tables::PieceAttacks,
 };
 
@@ -41,7 +41,7 @@ impl KingAttacks {
 }
 
 impl PieceAttacks for KingAttacks {
-    fn attacks(sq: SquareValue, _occupancy: Board, _turn: bool) -> Board {
+    fn attacks(sq: SquareValue, _occupancy: Board, _turn: Color) -> Board {
         KING_ATTACKS[sq.value as usize]
     }
 }
@@ -62,7 +62,7 @@ mod tests {
     }
 
     fn king(s: Square) -> u64 {
-        KingAttacks::attacks(sq(s), Board::empty_board(), true).board
+        KingAttacks::attacks(sq(s), Board::empty_board(), Color::White).board
     }
 
     #[test]
@@ -179,7 +179,7 @@ mod tests {
     fn occupancy_and_colour_are_ignored() {
         let full = Board { board: u64::MAX };
         assert_eq!(
-            KingAttacks::attacks(sq(Square::E4), full, false).board,
+            KingAttacks::attacks(sq(Square::E4), full, Color::Black).board,
             king(Square::E4)
         );
     }

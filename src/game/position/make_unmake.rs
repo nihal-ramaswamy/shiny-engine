@@ -2,6 +2,7 @@ use crate::{
     dto::{
         board::Board,
         castling::CastlingRights,
+        color::Color,
         direction::Direction,
         move_flag::MoveFlag,
         moves::Move,
@@ -142,7 +143,7 @@ impl Position {
             }
             MoveFlag::KingCastle => match piece {
                 Piece::WhiteKing => {
-                    let castling_squares = Piece::get_castling_squares(true, true).0;
+                    let castling_squares = Piece::get_castling_squares(true, Color::White).0;
                     self.clear_and_set(
                         SquareValue::new(castling_squares[0]),
                         SquareValue::new(castling_squares[2]),
@@ -155,7 +156,7 @@ impl Position {
                     );
                 }
                 Piece::BlackKing => {
-                    let castling_squares = Piece::get_castling_squares(true, false).0;
+                    let castling_squares = Piece::get_castling_squares(true, Color::Black).0;
                     self.clear_and_set(
                         SquareValue::new(castling_squares[0]),
                         SquareValue::new(castling_squares[2]),
@@ -171,7 +172,7 @@ impl Position {
             },
             MoveFlag::QueenCastle => match piece {
                 Piece::WhiteKing => {
-                    let castling_squares = Piece::get_castling_squares(false, true).0;
+                    let castling_squares = Piece::get_castling_squares(false, Color::White).0;
                     self.clear_and_set(
                         SquareValue::new(castling_squares[0]),
                         SquareValue::new(castling_squares[2]),
@@ -184,7 +185,7 @@ impl Position {
                     );
                 }
                 Piece::BlackKing => {
-                    let castling_squares = Piece::get_castling_squares(false, false).0;
+                    let castling_squares = Piece::get_castling_squares(false, Color::Black).0;
                     self.clear_and_set(
                         SquareValue::new(castling_squares[0]),
                         SquareValue::new(castling_squares[2]),
@@ -212,7 +213,7 @@ impl Position {
             }
             MoveFlag::EnPassantCapture => {
                 let en_passant_sq = Board::get_square_set(self.en_passant);
-                piece_captured = if self.turn {
+                piece_captured = if self.turn == Color::White {
                     Piece::BlackPawn
                 } else {
                     Piece::WhitePawn
@@ -227,13 +228,13 @@ impl Position {
                     Board::new_at_index(SquareValue::new(en_passant_sq)).shift(direction),
                 );
                 match self.turn {
-                    true => {
+                    Color::White => {
                         self.clear_and_set(from_sq_value, to_sq_value, Piece::WhitePawn);
                         self.b_pawns = self.b_pawns.clear_index(SquareValue::new(sq_to_clear));
                         self.pieces_on_board[SquareValue::new(sq_to_clear).value as usize] =
                             Piece::Empty;
                     }
-                    false => {
+                    Color::Black => {
                         self.clear_and_set(from_sq_value, to_sq_value, Piece::BlackPawn);
                         self.w_pawns = self.w_pawns.clear_index(SquareValue::new(sq_to_clear));
                         self.pieces_on_board[SquareValue::new(sq_to_clear).value as usize] =
@@ -246,7 +247,7 @@ impl Position {
                     from_sq_value,
                     to_sq_value,
                     false,
-                    if self.turn {
+                    if self.turn == Color::White {
                         Piece::WhiteKnight
                     } else {
                         Piece::BlackKnight
@@ -258,7 +259,7 @@ impl Position {
                     from_sq_value,
                     to_sq_value,
                     false,
-                    if self.turn {
+                    if self.turn == Color::White {
                         Piece::WhiteBishop
                     } else {
                         Piece::BlackBishop
@@ -270,7 +271,7 @@ impl Position {
                     from_sq_value,
                     to_sq_value,
                     false,
-                    if self.turn {
+                    if self.turn == Color::White {
                         Piece::WhiteRook
                     } else {
                         Piece::BlackRook
@@ -282,7 +283,7 @@ impl Position {
                     from_sq_value,
                     to_sq_value,
                     false,
-                    if self.turn {
+                    if self.turn == Color::White {
                         Piece::WhiteQueen
                     } else {
                         Piece::BlackQueen
@@ -294,7 +295,7 @@ impl Position {
                     from_sq_value,
                     to_sq_value,
                     true,
-                    if self.turn {
+                    if self.turn == Color::White {
                         Piece::WhiteKnight
                     } else {
                         Piece::BlackKnight
@@ -306,7 +307,7 @@ impl Position {
                     from_sq_value,
                     to_sq_value,
                     true,
-                    if self.turn {
+                    if self.turn == Color::White {
                         Piece::WhiteBishop
                     } else {
                         Piece::BlackBishop
@@ -318,7 +319,7 @@ impl Position {
                     from_sq_value,
                     to_sq_value,
                     true,
-                    if self.turn {
+                    if self.turn == Color::White {
                         Piece::WhiteRook
                     } else {
                         Piece::BlackRook
@@ -330,7 +331,7 @@ impl Position {
                     from_sq_value,
                     to_sq_value,
                     true,
-                    if self.turn {
+                    if self.turn == Color::White {
                         Piece::WhiteQueen
                     } else {
                         Piece::BlackQueen
@@ -339,7 +340,7 @@ impl Position {
             }
         }
 
-        if !self.turn {
+        if self.turn == Color::Black {
             self.fullmoves += 1;
         }
         self.turn = !self.turn;
@@ -443,7 +444,7 @@ impl Position {
             *promoted = promoted.clear_index(to_sq_value);
             self.pieces_on_board[to_sq_value.value as usize] = Piece::Empty;
 
-            let pawn = if self.turn {
+            let pawn = if self.turn == Color::White {
                 Piece::BlackPawn
             } else {
                 Piece::WhitePawn
@@ -458,7 +459,7 @@ impl Position {
         let piece_captured: Piece = undo_move.captured;
         if piece_captured != Piece::Empty {
             let captured_sq = if move_flag == MoveFlag::EnPassantCapture {
-                let index = if self.turn {
+                let index = if self.turn == Color::White {
                     to_sq_value.value + 8
                 } else {
                     to_sq_value.value - 8
@@ -473,10 +474,10 @@ impl Position {
         }
 
         if move_flag == MoveFlag::KingCastle || move_flag == MoveFlag::QueenCastle {
-            let white_moved = !self.turn;
+            let moved_color = !self.turn;
             let castling_squares =
-                Piece::get_castling_squares(move_flag == MoveFlag::KingCastle, white_moved).0;
-            let rook = if white_moved {
+                Piece::get_castling_squares(move_flag == MoveFlag::KingCastle, moved_color).0;
+            let rook = if moved_color == Color::White {
                 Piece::WhiteRook
             } else {
                 Piece::BlackRook
@@ -491,7 +492,7 @@ impl Position {
 
         self.turn = !self.turn;
         self.castling_rights = undo_move.castling_rights;
-        if !self.turn {
+        if self.turn == Color::Black {
             self.fullmoves -= 1;
         }
     }

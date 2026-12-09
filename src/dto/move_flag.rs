@@ -1,3 +1,4 @@
+use crate::dto::color::Color;
 use crate::dto::piece::Piece;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,7 +83,7 @@ impl MoveFlag {
         self.get_code() & 0b0100 != 0
     }
 
-    pub fn promotion_piece(&self, turn: bool) -> Option<Piece> {
+    pub fn promotion_piece(&self, turn: Color) -> Option<Piece> {
         let (w, b) = match self {
             MoveFlag::KnightPromotion | MoveFlag::KnightPromotionCapture => {
                 (Piece::WhiteKnight, Piece::BlackKnight)
@@ -98,7 +99,7 @@ impl MoveFlag {
             }
             _ => return None,
         };
-        Some(if turn { w } else { b })
+        Some(if turn == Color::White { w } else { b })
     }
 
     pub fn promotion_char(&self) -> Option<char> {
@@ -216,16 +217,24 @@ mod tests {
             ),
         ];
         for (flag, white, black) in cases {
-            assert_eq!(flag.promotion_piece(true), Some(white), "{flag:?} white");
-            assert_eq!(flag.promotion_piece(false), Some(black), "{flag:?} black");
+            assert_eq!(
+                flag.promotion_piece(Color::White),
+                Some(white),
+                "{flag:?} white"
+            );
+            assert_eq!(
+                flag.promotion_piece(Color::Black),
+                Some(black),
+                "{flag:?} black"
+            );
         }
     }
 
     #[test]
     fn promotion_piece_none_for_other_moves() {
         for (flag, _) in ALL.iter().filter(|(f, _)| !f.is_promotion()) {
-            assert_eq!(flag.promotion_piece(true), None, "{flag:?}");
-            assert_eq!(flag.promotion_piece(false), None, "{flag:?}");
+            assert_eq!(flag.promotion_piece(Color::White), None, "{flag:?}");
+            assert_eq!(flag.promotion_piece(Color::Black), None, "{flag:?}");
         }
     }
 

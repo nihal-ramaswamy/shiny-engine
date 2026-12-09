@@ -1,3 +1,4 @@
+use crate::dto::color::Color;
 use std::sync::LazyLock;
 
 use crate::{dto::piece::Piece, game::position::Position};
@@ -176,14 +177,18 @@ impl Evaluate {
         for sq in 0..64 {
             let pc = pos.piece_at(sq);
             if pc != Piece::Empty {
-                let side = if pc.get_piece_color() { WHITE } else { BLACK };
+                let side = if pc.get_piece_color() == Color::White {
+                    WHITE
+                } else {
+                    BLACK
+                };
                 mg[side] += MG_TABLE[pc.to_index() as usize][sq as usize];
                 eg[side] += EG_TABLE[pc.to_index() as usize][sq as usize];
                 game_phase += GAME_PHASE_INC[pc.to_index() as usize] as i32;
             }
         }
 
-        let (us, them) = if pos.turn {
+        let (us, them) = if pos.turn == Color::White {
             (WHITE, BLACK)
         } else {
             (BLACK, WHITE)
@@ -337,7 +342,11 @@ mod tests {
         for sq in 0..64u8 {
             let pc = pos.piece_at(sq);
             if pc != Piece::Empty {
-                let sign = if pc.get_piece_color() { 1 } else { -1 };
+                let sign = if pc.get_piece_color() == Color::White {
+                    1
+                } else {
+                    -1
+                };
                 mg += sign * MG_TABLE[pc.to_index() as usize][sq as usize];
             }
         }

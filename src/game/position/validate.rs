@@ -2,10 +2,11 @@ use crate::{
     dto::{
         board::Board,
         castling::CastlingRights,
+        color::Color,
+        error::{fen_error::FenError, position_error::PositionError},
         square::{Square, SquareValue},
     },
     game::position::Position,
-    utils::errors::{FenError, PositionError},
 };
 
 impl Position {
@@ -85,12 +86,12 @@ impl Position {
 
             // White to move -> ep on rank 6 (index 5), black pawn one square south on rank 5.
             // Black to move -> ep on rank 3 (index 2), white pawn one square north on rank 4.
-            let expected_rank = if self.turn { 5 } else { 2 };
+            let expected_rank = if self.turn == Color::White { 5 } else { 2 };
             if ep / 8 != expected_rank {
                 return Err(PositionError::EnPassantTurnMismatch.into());
             }
 
-            let (pawn_sq, pawns) = if self.turn {
+            let (pawn_sq, pawns) = if self.turn == Color::White {
                 (ep - 8, &self.b_pawns)
             } else {
                 (ep + 8, &self.w_pawns)
@@ -116,8 +117,8 @@ impl Position {
 
         // Side not to move is not in check
         let king_sq = match !self.turn {
-            true => Board::get_square_set(self.w_king),
-            false => Board::get_square_set(self.b_king),
+            Color::White => Board::get_square_set(self.w_king),
+            Color::Black => Board::get_square_set(self.b_king),
         };
 
         if self.is_square_attacked(king_sq, self.turn) {
@@ -293,11 +294,11 @@ mod tests {
     fn en_passant_turn_mismatch() {
         // from_fen rejects these before validation runs, so change the turn after parsing
         let mut p = parse_ok("4k3/8/8/8/4P3/8/8/4K3 b - e3 0 1");
-        p.turn = true; // ep on rank 3 with white to move
+        p.turn = Color::White; // ep on rank 3 with white to move
         assert_eq!(validate(&p), Err(PositionError::EnPassantTurnMismatch));
 
         let mut p = parse_ok("4k3/8/8/3p4/8/8/8/4K3 w - d6 0 1");
-        p.turn = false; // ep on rank 6 with black to move
+        p.turn = Color::Black; // ep on rank 6 with black to move
         assert_eq!(validate(&p), Err(PositionError::EnPassantTurnMismatch));
 
         let mut p = parse_ok("4k3/8/8/8/8/8/8/4K3 w - - 0 1");
@@ -379,12 +380,12 @@ mod tests {
         // white to move, but black's king on e8 is already in check from the rook
         assert_eq!(
             invalid("4k3/8/8/8/8/8/8/4RK2 w - - 0 1"),
-            PositionError::SideNotToMoveInCheck(false)
+            PositionError::SideNotToMoveInCheck(Color::Black)
         );
         // black to move, but white's king on e1 is already in check from the knight
         assert_eq!(
             invalid("4k3/8/8/8/8/5n2/8/4K3 b - - 0 1"),
-            PositionError::SideNotToMoveInCheck(true)
+            PositionError::SideNotToMoveInCheck(Color::White)
         );
     }
 
@@ -398,14 +399,14 @@ mod tests {
     #[test]
     fn side_not_to_move_in_check_by_each_piece() {
         let cases = [
-            ("4k3/3P4/8/8/8/8/8/4K3 w - - 0 1", false), // pawn
-            ("4k3/8/8/8/8/8/3p4/4K3 b - - 0 1", true),  // pawn
-            ("4k3/8/5N2/8/8/8/8/4K3 w - - 0 1", false), // knight
-            ("4k3/8/8/b7/8/8/8/4K3 b - - 0 1", true),   // bishop
-            ("4k3/8/8/8/8/8/8/r3K3 b - - 0 1", true),   // rook
-            ("4k3/8/8/7Q/8/8/8/4K3 w - - 0 1", false),  // queen
-            ("8/8/8/3kK3/8/8/8/8 w - - 0 1", false),    // king next to king
-            ("8/8/8/3kK3/8/8/8/8 b - - 0 1", true),     // king next to king
+            ("4k3/3P4/8/8/8/8/8/4K3 w - - 0 1", Color::Black), // pawn
+            ("4k3/8/8/8/8/8/3p4/4K3 b - - 0 1", Color::White), // pawn
+            ("4k3/8/5N2/8/8/8/8/4K3 w - - 0 1", Color::Black), // knight
+            ("4k3/8/8/b7/8/8/8/4K3 b - - 0 1", Color::White),  // bishop
+            ("4k3/8/8/8/8/8/8/r3K3 b - - 0 1", Color::White),  // rook
+            ("4k3/8/8/7Q/8/8/8/4K3 w - - 0 1", Color::Black),  // queen
+            ("8/8/8/3kK3/8/8/8/8 w - - 0 1", Color::Black),    // king next to king
+            ("8/8/8/3kK3/8/8/8/8 b - - 0 1", Color::White),    // king next to king
         ];
         for (fen, colour_in_check) in cases {
             assert_eq!(

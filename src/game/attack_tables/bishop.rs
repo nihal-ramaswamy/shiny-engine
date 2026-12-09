@@ -1,7 +1,7 @@
 use std::sync::LazyLock;
 
 use crate::{
-    dto::{board::Board, direction::Direction, square::SquareValue},
+    dto::{board::Board, color::Color, direction::Direction, square::SquareValue},
     game::attack_tables::{MagicTable, PieceAttacks, SlidingAttacks},
 };
 
@@ -30,7 +30,7 @@ impl BishopAttacks {
 }
 
 impl PieceAttacks for BishopAttacks {
-    fn attacks(sq: SquareValue, occupancy: Board, _turn: bool) -> Board {
+    fn attacks(sq: SquareValue, occupancy: Board, _turn: Color) -> Board {
         BISHOP_ATTACKS.lookup(sq.value as usize, occupancy)
     }
 }
@@ -60,7 +60,7 @@ mod tests {
     }
 
     fn bishop(s: Square, occupancy: u64) -> u64 {
-        BishopAttacks::attacks(s.get_square(), Board { board: occupancy }, true).board
+        BishopAttacks::attacks(s.get_square(), Board { board: occupancy }, Color::White).board
     }
 
     const START_OCCUPANCY: u64 = 0xFFFF_0000_0000_FFFF;

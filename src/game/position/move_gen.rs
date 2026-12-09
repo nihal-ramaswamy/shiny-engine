@@ -1,6 +1,7 @@
 use crate::{
     dto::{
         board::Board,
+        color::Color,
         direction::Direction,
         move_flag::MoveFlag,
         move_list::MoveList,
@@ -24,7 +25,7 @@ impl Position {
         mut piece_placement: Board,
         all_occupancy: Board,
         opp_occupancy: Board,
-        turn: bool,
+        turn: Color,
     ) {
         while piece_placement.board != 0 {
             let sq = Board::get_square_set(piece_placement);
@@ -57,7 +58,7 @@ impl Position {
         }
     }
 
-    pub fn get_pseudo_legal_moves(&self, turn: bool) -> MoveList {
+    pub fn get_pseudo_legal_moves(&self, turn: Color) -> MoveList {
         let mut pseudo_legal_moves = MoveList::new();
         let turn_occupancy = self.get_occupancy(turn);
         let opp_occupancy = self.get_occupancy(!turn);
@@ -67,12 +68,12 @@ impl Position {
 
         // Pawn captures/pushes, promotions
         let direction_shift = match turn {
-            true => Direction::North,
-            false => Direction::South,
+            Color::White => Direction::North,
+            Color::Black => Direction::South,
         };
         let turn_pawns = match turn {
-            true => self.w_pawns,
-            false => self.b_pawns,
+            Color::White => self.w_pawns,
+            Color::Black => self.b_pawns,
         };
         let pawns_except_last_rank = Board {
             board: turn_pawns.board & !Piece::get_second_last_rank_pawns(turn).board,
@@ -232,8 +233,8 @@ impl Position {
         Self::get_pseudo_legal_moves_for_piece::<KnightAttacks>(
             &mut pseudo_legal_moves,
             match turn {
-                true => self.w_knight,
-                false => self.b_knight,
+                Color::White => self.w_knight,
+                Color::Black => self.b_knight,
             },
             all_occupancy,
             opp_occupancy,
@@ -244,8 +245,8 @@ impl Position {
         Self::get_pseudo_legal_moves_for_piece::<KingAttacks>(
             &mut pseudo_legal_moves,
             match turn {
-                true => self.w_king,
-                false => self.b_king,
+                Color::White => self.w_king,
+                Color::Black => self.b_king,
             },
             all_occupancy,
             opp_occupancy,
@@ -256,8 +257,8 @@ impl Position {
         Self::get_pseudo_legal_moves_for_piece::<RookAttacks>(
             &mut pseudo_legal_moves,
             match turn {
-                true => self.w_rook,
-                false => self.b_rook,
+                Color::White => self.w_rook,
+                Color::Black => self.b_rook,
             },
             all_occupancy,
             opp_occupancy,
@@ -268,8 +269,8 @@ impl Position {
         Self::get_pseudo_legal_moves_for_piece::<BishopAttacks>(
             &mut pseudo_legal_moves,
             match turn {
-                true => self.w_bishop,
-                false => self.b_bishop,
+                Color::White => self.w_bishop,
+                Color::Black => self.b_bishop,
             },
             all_occupancy,
             opp_occupancy,
@@ -280,8 +281,8 @@ impl Position {
         Self::get_pseudo_legal_moves_for_piece::<QueenAttacks>(
             &mut pseudo_legal_moves,
             match turn {
-                true => self.w_queen,
-                false => self.b_queen,
+                Color::White => self.w_queen,
+                Color::Black => self.b_queen,
             },
             all_occupancy,
             opp_occupancy,
@@ -342,8 +343,11 @@ impl Position {
 
         moves.retain(|f| {
             let undo_move = self.make_move(f, false);
-            let own_king_square =
-                Board::get_square_set(if turn { self.w_king } else { self.b_king });
+            let own_king_square = Board::get_square_set(if turn == Color::White {
+                self.w_king
+            } else {
+                self.b_king
+            });
             let flag = self.is_square_attacked(own_king_square, !turn);
             self.unmake_move(undo_move);
             !flag
@@ -358,8 +362,11 @@ impl Position {
         moves.retain(|f| {
             let undo_move = self.make_move(f, false);
 
-            let own_king_square =
-                Board::get_square_set(if turn { self.w_king } else { self.b_king });
+            let own_king_square = Board::get_square_set(if turn == Color::White {
+                self.w_king
+            } else {
+                self.b_king
+            });
             let flag = self.is_square_attacked(own_king_square, !turn);
 
             self.unmake_move(undo_move);
@@ -378,12 +385,18 @@ impl Position {
         moves.retain(|f| {
             let undo_move = self.make_move(f, false);
 
-            let own_king_square =
-                Board::get_square_set(if turn { self.w_king } else { self.b_king });
+            let own_king_square = Board::get_square_set(if turn == Color::White {
+                self.w_king
+            } else {
+                self.b_king
+            });
             let flag = self.is_square_attacked(own_king_square, !turn);
 
-            let opp_king_square =
-                Board::get_square_set(if !turn { self.w_king } else { self.b_king });
+            let opp_king_square = Board::get_square_set(if turn == Color::Black {
+                self.w_king
+            } else {
+                self.b_king
+            });
             let opp_flag = self.is_square_attacked(opp_king_square, turn);
 
             self.unmake_move(undo_move);

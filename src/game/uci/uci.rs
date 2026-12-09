@@ -8,6 +8,7 @@ use std::{
 
 use crate::{
     dto::{
+        error::uci_error::UciError,
         go_params::{GoParams, SearchLimits},
         uci_flags::UciCommand,
     },
@@ -81,11 +82,10 @@ impl Uci {
                     consts::AUTHOR
                 ),
                 UciCommand::IsReady => println!("readyok"),
-                UciCommand::Position => {
-                    if let Some(new_position) = Self::parse_position(&mut words) {
-                        position = new_position;
-                    }
-                }
+                UciCommand::Position => match Self::parse_position(&mut words) {
+                    Ok(new_position) => position = new_position,
+                    Err(err) => println!("info string {err}"),
+                },
                 UciCommand::Go => {
                     self.join_handle_fn(&stop);
 
@@ -108,11 +108,14 @@ impl Uci {
                 }
                 UciCommand::Bench => {
                     self.join_handle_fn(&stop);
-                    let res = words.next().unwrap_or("5").parse::<u8>();
+                    let word = words.next().unwrap_or("5");
+                    let res = word
+                        .parse::<u8>()
+                        .map_err(|_| UciError::InvalidDepth(word.to_string()));
 
                     match res {
                         Ok(depth) => self.search.as_mut().unwrap().search_benchmark(depth),
-                        Err(_) => println!("info string invalid depth"),
+                        Err(err) => println!("info string {err}"),
                     }
                 }
                 _ => continue,
@@ -120,9 +123,9 @@ impl Uci {
         }
     }
 
-    /// `startpos [moves ...]` or `fen <fen> [moves ...]`. Returns None (and keeps the
+    /// `startpos [moves ...]` or `fen <fen> [moves ...]`. Returns an error (and keeps the
     /// old position) if the FEN or a move is invalid, instead of crashing the engine.
-    fn parse_position(words: &mut SplitWhitespace) -> Option<Position> {
+    fn parse_position(words: &mut SplitWhitespace) -> Result<Position, UciError> {
         let mut position = match words.next() {
             Some("startpos") => {
                 words.next(); // "moves", if there are any
@@ -131,18 +134,10 @@ impl Uci {
             Some("fen") => {
                 // everything up to "moves" (or the end) is the FEN
                 let fen: Vec<&str> = words.by_ref().take_while(|w| *w != "moves").collect();
-                match Position::from_fen(&fen.join(" ")) {
-                    Ok(pos) => pos,
-                    Err(err) => {
-                        println!("info string invalid fen: {err:?}");
-                        return None;
-                    }
-                }
+                Position::from_fen(&fen.join(" "))?
             }
-            _ => {
-                println!("info string position needs startpos or fen");
-                return None;
-            }
+            Some(other) => return Err(UciError::UnknownPositionType(other.to_string())),
+            None => return Err(UciError::MissingPositionType),
         };
 
         // play the moves after "moves"
@@ -155,13 +150,10 @@ impl Uci {
                 Some(mv) => {
                     position.make_move(mv, false);
                 }
-                None => {
-                    println!("info string illegal move {text}");
-                    return None;
-                }
+                None => return Err(UciError::IllegalMove(text.to_string())),
             }
         }
-        Some(position)
+        Ok(position)
     }
 }
 
@@ -170,7 +162,9 @@ mod tests {
     use super::*;
 
     fn fen_after(command: &str) -> Option<String> {
-        Uci::parse_position(&mut command.split_whitespace()).map(|p| p.to_fen())
+        Uci::parse_position(&mut command.split_whitespace())
+            .ok()
+            .map(|p| p.to_fen())
     }
 
     #[test]
@@ -203,5 +197,23 @@ mod tests {
         assert_eq!(fen_after("startpo"), None);
         assert_eq!(fen_after("startpos moves e2e5"), None);
         assert_eq!(fen_after("fen 8/8/8/8/8/8/8/8 w - - 0 1"), None);
+    }
+
+    #[test]
+    fn bad_input_gives_the_reason() {
+        let err = |command: &str| Uci::parse_position(&mut command.split_whitespace()).unwrap_err();
+        assert_eq!(err(""), UciError::MissingPositionType);
+        assert_eq!(
+            err("startpo"),
+            UciError::UnknownPositionType("startpo".to_string())
+        );
+        assert_eq!(
+            err("startpos moves e2e5"),
+            UciError::IllegalMove("e2e5".to_string())
+        );
+        assert!(matches!(
+            err("fen 8/8/8/8/8/8/8/8 w - - 0 1"),
+            UciError::InvalidFen(_)
+        ));
     }
 }

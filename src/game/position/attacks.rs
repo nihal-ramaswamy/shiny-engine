@@ -1,6 +1,7 @@
 use crate::{
     dto::{
         board::Board,
+        color::Color,
         piece::Piece,
         square::{Square, SquareValue},
     },
@@ -17,7 +18,7 @@ impl Position {
     pub fn get_all_attackers_or_defenders_current_pos(
         &mut self,
         to_sq: SquareValue,
-        turn: bool,
+        turn: Color,
         occupancy: Board,
     ) -> Board {
         let mut attackers: Board = Board::empty_board();
@@ -53,18 +54,22 @@ impl Position {
     }
 
     pub fn in_check(&self) -> bool {
-        let king = if self.turn { self.w_king } else { self.b_king };
+        let king = if self.turn == Color::White {
+            self.w_king
+        } else {
+            self.b_king
+        };
         self.is_square_attacked(Board::get_square_set(king), !self.turn)
     }
 
     /// Returns all possible en passant moves. eg: if en passant square e3 is set, can return d4 or f4
-    pub fn is_enpassant_legal(&self, sq_value: SquareValue, turn: bool) -> [Square; 2] {
+    pub fn is_enpassant_legal(&self, sq_value: SquareValue, turn: Color) -> [Square; 2] {
         let mut en_passants: [Square; 2] = [Square::Empty; 2];
         let mut temp = Board {
             board: PawnAttacks::attacks(sq_value, Board::empty_board(), !turn).board
                 & match turn {
-                    true => self.w_pawns,
-                    false => self.b_pawns,
+                    Color::White => self.w_pawns,
+                    Color::Black => self.b_pawns,
                 }
                 .board,
         };
@@ -80,7 +85,7 @@ impl Position {
     }
 
     /// Returns true if `square` is attacked by white (turn = true) or black (turn = false).
-    pub fn is_square_attacked(&self, square: Square, turn: bool) -> bool {
+    pub fn is_square_attacked(&self, square: Square, turn: Color) -> bool {
         let sq_value = SquareValue::new(square);
 
         let occupancy = Board {
@@ -88,28 +93,28 @@ impl Position {
         };
 
         let knights = match turn {
-            true => self.w_knight,
-            false => self.b_knight,
+            Color::White => self.w_knight,
+            Color::Black => self.b_knight,
         };
         let kings = match turn {
-            true => self.w_king,
-            false => self.b_king,
+            Color::White => self.w_king,
+            Color::Black => self.b_king,
         };
         let queens = match turn {
-            true => self.w_queen,
-            false => self.b_queen,
+            Color::White => self.w_queen,
+            Color::Black => self.b_queen,
         };
         let bishops = match turn {
-            true => self.w_bishop,
-            false => self.b_bishop,
+            Color::White => self.w_bishop,
+            Color::Black => self.b_bishop,
         };
         let rooks = match turn {
-            true => self.w_rook,
-            false => self.b_rook,
+            Color::White => self.w_rook,
+            Color::Black => self.b_rook,
         };
         let pawns = match turn {
-            true => self.w_pawns,
-            false => self.b_pawns,
+            Color::White => self.w_pawns,
+            Color::Black => self.b_pawns,
         };
 
         if KnightAttacks::attacks(sq_value, Board::empty_board(), turn).board & knights.board > 0 {
@@ -143,8 +148,8 @@ mod tests {
 
     /// Squares attacked by one side, computed the slow way: walk every attacker
     /// one step (or one ray) at a time. Independent of the attack tables.
-    fn reference_attacks(p: &Position, by_white: bool) -> u64 {
-        let occupancy = p.get_occupancy(true).board | p.get_occupancy(false).board;
+    fn reference_attacks(p: &Position, by: Color) -> u64 {
+        let occupancy = p.get_occupancy(Color::White).board | p.get_occupancy(Color::Black).board;
         let on_board = |r: i32, f: i32| (0..8).contains(&r) && (0..8).contains(&f);
 
         let jumps = |sq: i32, steps: &[(i32, i32)]| -> u64 {
@@ -196,13 +201,13 @@ mod tests {
             (-1, 1),
             (-1, -1),
         ];
-        let pawn = if by_white {
+        let pawn = if by == Color::White {
             [(1, 1), (1, -1)]
         } else {
             [(-1, 1), (-1, -1)]
         };
 
-        let (pawns, knights, bishops, rooks, queens, kings) = if by_white {
+        let (pawns, knights, bishops, rooks, queens, kings) = if by == Color::White {
             (
                 p.w_pawns, p.w_knight, p.w_bishop, p.w_rook, p.w_queen, p.w_king,
             )
@@ -234,10 +239,10 @@ mod tests {
         attacks
     }
 
-    fn attacked(fen: &str, square: &str, by_white: bool) -> bool {
+    fn attacked(fen: &str, square: &str, by: Color) -> bool {
         let p = Position::from_fen(fen).unwrap();
         let index = Square::name_to_index(square).unwrap();
-        p.is_square_attacked(SquareValue::to_square(index), by_white)
+        p.is_square_attacked(SquareValue::to_square(index), by)
     }
 
     #[test]
@@ -255,15 +260,15 @@ mod tests {
         ];
         for fen in fens {
             let p = Position::from_fen(fen).unwrap();
-            for by_white in [true, false] {
-                let expected = reference_attacks(&p, by_white);
+            for by in [Color::White, Color::Black] {
+                let expected = reference_attacks(&p, by);
                 for sq in 0..64u8 {
                     assert_eq!(
-                        p.is_square_attacked(SquareValue::to_square(sq), by_white),
+                        p.is_square_attacked(SquareValue::to_square(sq), by),
                         expected & (1 << sq) != 0,
                         "{} attacked by {} in {fen}",
                         Square::index_to_name(sq),
-                        if by_white { "white" } else { "black" },
+                        if by == Color::White { "white" } else { "black" },
                     );
                 }
             }
@@ -274,51 +279,63 @@ mod tests {
     fn is_square_attacked_start_position() {
         let start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
         // pawns and knights cover rank 3 / rank 6
-        assert!(attacked(start, "e3", true));
-        assert!(attacked(start, "a3", true));
-        assert!(attacked(start, "f6", false));
+        assert!(attacked(start, "e3", Color::White));
+        assert!(attacked(start, "a3", Color::White));
+        assert!(attacked(start, "f6", Color::Black));
         // nothing reaches the middle of the board
-        assert!(!attacked(start, "e4", true));
-        assert!(!attacked(start, "e5", false));
+        assert!(!attacked(start, "e4", Color::White));
+        assert!(!attacked(start, "e5", Color::Black));
         // each side only attacks its own half
-        assert!(!attacked(start, "e6", true));
-        assert!(!attacked(start, "e3", false));
+        assert!(!attacked(start, "e6", Color::White));
+        assert!(!attacked(start, "e3", Color::Black));
     }
 
     #[test]
     fn is_square_attacked_pawns_capture_forward_only() {
         let fen = "4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1";
-        assert!(attacked(fen, "d5", true));
-        assert!(attacked(fen, "f5", true));
-        assert!(!attacked(fen, "e5", true)); // straight ahead is a push, not an attack
-        assert!(!attacked(fen, "d3", true)); // white pawns don't attack backwards
-        assert!(attacked(fen, "e4", false));
-        assert!(attacked(fen, "c4", false));
-        assert!(!attacked(fen, "d6", false)); // black pawns don't attack backwards
+        assert!(attacked(fen, "d5", Color::White));
+        assert!(attacked(fen, "f5", Color::White));
+        assert!(!attacked(fen, "e5", Color::White)); // straight ahead is a push, not an attack
+        assert!(!attacked(fen, "d3", Color::White)); // white pawns don't attack backwards
+        assert!(attacked(fen, "e4", Color::Black));
+        assert!(attacked(fen, "c4", Color::Black));
+        assert!(!attacked(fen, "d6", Color::Black)); // black pawns don't attack backwards
     }
 
     #[test]
     fn is_square_attacked_sliders_are_blocked() {
         // rook on e1 behind a pawn on e2, bishop on a1 behind a pawn on c3
         let fen = "4k3/8/8/8/8/2P5/4P3/B3R1K1 w - - 0 1";
-        assert!(attacked(fen, "e2", true)); // the blocker itself is attacked
-        assert!(!attacked(fen, "e4", true)); // but nothing behind it
-        assert!(attacked(fen, "b2", true));
-        assert!(attacked(fen, "c3", true));
-        assert!(!attacked(fen, "e5", true)); // (d4 is still hit by the c3 pawn)
+        assert!(attacked(fen, "e2", Color::White)); // the blocker itself is attacked
+        assert!(!attacked(fen, "e4", Color::White)); // but nothing behind it
+        assert!(attacked(fen, "b2", Color::White));
+        assert!(attacked(fen, "c3", Color::White));
+        assert!(!attacked(fen, "e5", Color::White)); // (d4 is still hit by the c3 pawn)
         // a blocker of either colour stops the ray
         let fen = "4k3/8/8/8/4p3/8/8/4R1K1 w - - 0 1";
-        assert!(attacked(fen, "e4", true));
-        assert!(!attacked(fen, "e5", true));
+        assert!(attacked(fen, "e4", Color::White));
+        assert!(!attacked(fen, "e5", Color::White));
     }
 
     #[test]
     fn is_square_attacked_ignores_en_passant() {
         // only a white pawn sits next to e3, so black does not attack it
-        assert!(!attacked("4k3/8/8/8/4P3/8/3P4/4K3 b - e3 0 1", "e3", false));
+        assert!(!attacked(
+            "4k3/8/8/8/4P3/8/3P4/4K3 b - e3 0 1",
+            "e3",
+            Color::Black
+        ));
         // only a black pawn sits next to d6, so white does not attack it
-        assert!(!attacked("4k3/2p5/8/3p4/8/8/8/4K3 w - d6 0 1", "d6", true));
+        assert!(!attacked(
+            "4k3/2p5/8/3p4/8/8/8/4K3 w - d6 0 1",
+            "d6",
+            Color::White
+        ));
         // a real attacker still counts
-        assert!(attacked("4k3/8/8/8/3pP3/8/8/4K3 b - e3 0 1", "e3", false));
+        assert!(attacked(
+            "4k3/8/8/8/3pP3/8/8/4K3 b - e3 0 1",
+            "e3",
+            Color::Black
+        ));
     }
 }

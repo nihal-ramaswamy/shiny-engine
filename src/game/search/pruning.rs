@@ -1,7 +1,10 @@
 use std::cmp;
 
 use crate::{
-    dto::{board::Board, move_flag::MoveFlag, moves::Move, piece::Piece, square::SquareValue},
+    dto::{
+        board::Board, color::Color, move_flag::MoveFlag, moves::Move, piece::Piece,
+        square::SquareValue,
+    },
     game::position::Position,
     utils::consts,
 };
@@ -28,7 +31,7 @@ impl SearchUtils {
         eval + victim_value + consts::MARGIN > alpha
     }
 
-    fn pieces_in_value_order(turn: bool) -> [Piece; 6] {
+    fn pieces_in_value_order(turn: Color) -> [Piece; 6] {
         let mut pieces = Piece::get_pieces_for_color(turn);
         pieces.sort();
         pieces
@@ -54,7 +57,7 @@ impl SearchUtils {
         let mut on_square = piece_from.get_value();
         let mut side = !pos.turn;
         let mut occupancy = Board {
-            board: pos.get_occupancy(true).board | pos.get_occupancy(false).board,
+            board: pos.get_occupancy(Color::White).board | pos.get_occupancy(Color::Black).board,
         };
         occupancy.board &= !(1u64 << from_sq.value);
 

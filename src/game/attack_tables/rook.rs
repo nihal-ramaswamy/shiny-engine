@@ -1,7 +1,7 @@
 use std::sync::LazyLock;
 
 use crate::{
-    dto::{board::Board, direction::Direction, square::SquareValue},
+    dto::{board::Board, color::Color, direction::Direction, square::SquareValue},
     game::attack_tables::{MagicTable, PieceAttacks, SlidingAttacks},
 };
 
@@ -25,7 +25,7 @@ impl RookAttacks {
 }
 
 impl PieceAttacks for RookAttacks {
-    fn attacks(sq: SquareValue, occupancy: Board, _turn: bool) -> Board {
+    fn attacks(sq: SquareValue, occupancy: Board, _turn: Color) -> Board {
         ROOK_ATTACKS.lookup(sq.value as usize, occupancy)
     }
 }
@@ -57,7 +57,7 @@ mod tests {
     }
 
     fn rook(s: Square, occupancy: u64) -> u64 {
-        RookAttacks::attacks(s.get_square(), Board { board: occupancy }, true).board
+        RookAttacks::attacks(s.get_square(), Board { board: occupancy }, Color::White).board
     }
 
     const START_OCCUPANCY: u64 = 0xFFFF_0000_0000_FFFF;
@@ -260,8 +260,8 @@ mod tests {
         let occ = START_OCCUPANCY;
         let a1 = Square::A1.get_square();
         assert_eq!(
-            RookAttacks::attacks(a1, Board { board: occ }, true),
-            RookAttacks::attacks(a1, Board { board: occ }, false)
+            RookAttacks::attacks(a1, Board { board: occ }, Color::White),
+            RookAttacks::attacks(a1, Board { board: occ }, Color::Black)
         );
     }
 }

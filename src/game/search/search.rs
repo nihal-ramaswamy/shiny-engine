@@ -11,13 +11,9 @@ use crate::{
         moves::Move,
         transposition_cache_entry::{AlphaBetaBound, TranspositionCacheEntry},
     },
-    game::{evaluation::evaluate::Evaluate, position::Position},
-    utils::{
-        consts::{
-            INF_MATE_VALUE, MATE_VALUE, MAX_PLY, NODES_CHECK_MASK, ONE_YEAR,
-            TRANSPOSITION_CACHE_SIZE,
-        },
-        search::SearchUtils,
+    game::{evaluation::evaluate::Evaluate, position::Position, search::pruning::SearchUtils},
+    utils::consts::{
+        INF_MATE_VALUE, MATE_VALUE, MAX_PLY, NODES_CHECK_MASK, ONE_YEAR, TRANSPOSITION_CACHE_SIZE,
     },
 };
 

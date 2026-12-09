@@ -1,6 +1,7 @@
 use crate::{
     dto::{
         board::Board,
+        color::Color,
         direction::Direction,
         square::{Square, SquareValue},
     },
@@ -43,7 +44,7 @@ impl MagicTable {
 }
 
 pub trait PieceAttacks {
-    fn attacks(sq: SquareValue, occupancy: Board, turn: bool) -> Board;
+    fn attacks(sq: SquareValue, occupancy: Board, turn: Color) -> Board;
 }
 
 pub trait SlidingAttacks {
@@ -401,11 +402,11 @@ mod tests {
         init();
         let a1 = Square::A1.get_square();
         assert_ne!(
-            RookAttacks::attacks(a1, Board::empty_board(), true).board,
+            RookAttacks::attacks(a1, Board::empty_board(), Color::White).board,
             0
         );
         assert_ne!(
-            BishopAttacks::attacks(a1, Board::empty_board(), true).board,
+            BishopAttacks::attacks(a1, Board::empty_board(), Color::White).board,
             0
         );
     }

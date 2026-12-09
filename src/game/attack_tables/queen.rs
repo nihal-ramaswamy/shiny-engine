@@ -1,5 +1,5 @@
 use crate::{
-    dto::{board::Board, direction::Direction, square::SquareValue},
+    dto::{board::Board, color::Color, direction::Direction, square::SquareValue},
     game::attack_tables::{PieceAttacks, SlidingAttacks, bishop::BishopAttacks, rook::RookAttacks},
 };
 
@@ -7,7 +7,7 @@ use crate::{
 pub struct QueenAttacks {}
 
 impl PieceAttacks for QueenAttacks {
-    fn attacks(sq: SquareValue, occupancy: Board, turn: bool) -> Board {
+    fn attacks(sq: SquareValue, occupancy: Board, turn: Color) -> Board {
         Board {
             board: RookAttacks::attacks(sq, occupancy, turn).board
                 | BishopAttacks::attacks(sq, occupancy, turn).board,
@@ -44,7 +44,7 @@ mod tests {
     }
 
     fn queen(s: Square, occupancy: u64) -> u64 {
-        QueenAttacks::attacks(s.get_square(), Board { board: occupancy }, true).board
+        QueenAttacks::attacks(s.get_square(), Board { board: occupancy }, Color::White).board
     }
 
     #[test]
@@ -53,10 +53,10 @@ mod tests {
             for index in 0..64u8 {
                 let sq = SquareValue::to_square(index).get_square();
                 let board = Board { board: occupancy };
-                let expected = RookAttacks::attacks(sq, board, true).board
-                    | BishopAttacks::attacks(sq, board, true).board;
+                let expected = RookAttacks::attacks(sq, board, Color::White).board
+                    | BishopAttacks::attacks(sq, board, Color::White).board;
                 assert_eq!(
-                    QueenAttacks::attacks(sq, board, true).board,
+                    QueenAttacks::attacks(sq, board, Color::White).board,
                     expected,
                     "{index} {occupancy:#x}"
                 );

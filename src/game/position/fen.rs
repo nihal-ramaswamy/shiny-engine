@@ -1,11 +1,12 @@
 use crate::dto::board::Board;
 use crate::dto::castling::CastlingRights;
+use crate::dto::color::Color;
+use crate::dto::error::fen_error::FenError;
 use crate::dto::piece::Piece;
 use crate::dto::rank::Rank;
 use crate::dto::square::{Square, SquareValue};
 use crate::dto::zobrist::ZobristKeys;
 use crate::game::position::Position;
-use crate::utils::errors::FenError;
 
 // FEN
 impl Position {
@@ -70,8 +71,8 @@ impl Position {
         }
 
         let turn = match parts[1] {
-            "w" => true,
-            "b" => false,
+            "w" => Color::White,
+            "b" => Color::Black,
             _ => return Err(FenError::BadSideToMove),
         };
 
@@ -99,7 +100,11 @@ impl Position {
             "-" => Board::empty_board(),
             s => {
                 let index = Square::name_to_index(s).ok_or(FenError::BadEnPassant)?;
-                let allowed = if turn { Rank::Rank6 } else { Rank::Rank3 };
+                let allowed = if turn == Color::White {
+                    Rank::Rank6
+                } else {
+                    Rank::Rank3
+                };
                 if Rank::from_square(index) != allowed {
                     return Err(FenError::BadEnPassant);
                 }
@@ -178,7 +183,11 @@ impl Position {
         }
 
         // 2. side to move
-        fen.push_str(if self.turn { " w " } else { " b " });
+        fen.push_str(if self.turn == Color::White {
+            " w "
+        } else {
+            " b "
+        });
 
         // 3. castling rights
         fen.push_str(&self.castling_rights.to_fen());
@@ -203,7 +212,7 @@ impl Position {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::utils::errors::FenError;
+    use crate::dto::error::fen_error::FenError;
 
     #[test]
     fn starting_position_fen() {
@@ -219,7 +228,7 @@ mod tests {
         // 1. e4: pawn e2 -> e4, black to move, en passant square e3
         let mut p = Position::default();
         p.w_pawns.board ^= (1 << 12) | (1 << 28);
-        p.turn = false;
+        p.turn = Color::Black;
         p.en_passant.board = 1 << 20;
         p.pieces_on_board = p.read_pieces_on_board();
         assert_eq!(
@@ -300,7 +309,7 @@ mod tests {
         for (i, (a, b)) in pairs.iter().enumerate() {
             assert_eq!(a.board, b.board, "bitboard #{i} differs");
         }
-        assert!(p.turn);
+        assert_eq!(p.turn, Color::White);
         assert_eq!(p.castling_rights, CastlingRights::all());
         assert_eq!(p.en_passant.board, 0);
         assert_eq!((p.halfmoves, p.fullmoves), (0, 1));
@@ -321,8 +330,8 @@ mod tests {
 
     #[test]
     fn side_to_move() {
-        assert!(parse_ok("4k3/8/8/8/8/8/8/4K3 w - - 0 1").turn);
-        assert!(!parse_ok("4k3/8/8/8/8/8/8/4K3 b - - 0 1").turn);
+        assert_eq!(parse_ok("4k3/8/8/8/8/8/8/4K3 w - - 0 1").turn, Color::White);
+        assert_eq!(parse_ok("4k3/8/8/8/8/8/8/4K3 b - - 0 1").turn, Color::Black);
     }
 
     #[test]

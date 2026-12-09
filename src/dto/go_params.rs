@@ -1,3 +1,4 @@
+use crate::dto::color::Color;
 use std::{
     str::SplitWhitespace,
     time::{Duration, Instant},
@@ -88,7 +89,7 @@ pub struct SearchLimits {
 }
 
 impl SearchLimits {
-    pub fn from_go(params: &GoParams, white_to_move: bool, start: Instant) -> SearchLimits {
+    pub fn from_go(params: &GoParams, turn: Color, start: Instant) -> SearchLimits {
         let mut limits = SearchLimits {
             depth: params.depth.map(|d| d as usize),
             nodes: params.nodes,
@@ -108,7 +109,7 @@ impl SearchLimits {
             return limits;
         }
 
-        let (time, inc) = if white_to_move {
+        let (time, inc) = if turn == Color::White {
             (params.wtime, params.winc)
         } else {
             (params.btime, params.binc)

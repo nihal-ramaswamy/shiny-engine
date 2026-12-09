@@ -1,5 +1,5 @@
 use crate::{
-    dto::{board::Board, direction::Direction, square::SquareValue},
+    dto::{board::Board, color::Color, direction::Direction, square::SquareValue},
     game::attack_tables::PieceAttacks,
 };
 
@@ -42,8 +42,8 @@ impl PawnAttacks {
 }
 
 impl PieceAttacks for PawnAttacks {
-    fn attacks(sq: SquareValue, _occupancy: Board, turn: bool) -> Board {
-        PAWN_ATTACKS[if turn { 0 } else { 1 }][sq.value as usize]
+    fn attacks(sq: SquareValue, _occupancy: Board, turn: Color) -> Board {
+        PAWN_ATTACKS[if turn == Color::White { 0 } else { 1 }][sq.value as usize]
     }
 }
 
@@ -63,11 +63,11 @@ mod tests {
     }
 
     fn white(s: Square) -> u64 {
-        PawnAttacks::attacks(sq(s), Board::empty_board(), true).board
+        PawnAttacks::attacks(sq(s), Board::empty_board(), Color::White).board
     }
 
     fn black(s: Square) -> u64 {
-        PawnAttacks::attacks(sq(s), Board::empty_board(), false).board
+        PawnAttacks::attacks(sq(s), Board::empty_board(), Color::Black).board
     }
 
     #[test]
@@ -143,7 +143,7 @@ mod tests {
     fn occupancy_is_ignored() {
         let full = Board { board: u64::MAX };
         assert_eq!(
-            PawnAttacks::attacks(sq(Square::E4), full, true).board,
+            PawnAttacks::attacks(sq(Square::E4), full, Color::White).board,
             white(Square::E4)
         );
     }

@@ -4,6 +4,7 @@ use crate::{
     dto::{
         board::Board,
         castling::CastlingRights,
+        color::Color,
         move_flag::MoveFlag,
         moves::Move,
         piece::Piece,
@@ -113,7 +114,7 @@ impl ZobristKeys {
             }
         }
 
-        if !pos.turn {
+        if pos.turn == Color::Black {
             hash ^= keys.black_to_move;
         }
 
@@ -178,18 +179,22 @@ impl ZobristKeys {
         let flag = mv.get_flag().unwrap();
         let from = mv.get_from_sq().get_square();
         let to = mv.get_to_sq().get_square();
-        let white = ZobristKeys::is_white(moved);
+        let color = moved.get_piece_color();
 
         // The moving piece leaves `from` and arrives on `to` (as the new piece if promoting)
         hash ^= keys.piece_key(moved, from);
-        let arriving = flag.promotion_piece(white).unwrap_or(moved);
+        let arriving = flag.promotion_piece(color).unwrap_or(moved);
         hash ^= keys.piece_key(arriving, to);
 
         // The captured piece leaves the board: from `to`, or from the square behind it
         // for en passant (to - 8 when white captures, to + 8 when black captures)
         if captured != Piece::Empty {
             let captured_sq = if flag == MoveFlag::EnPassantCapture {
-                let index = if white { to.value - 8 } else { to.value + 8 };
+                let index = if color == Color::White {
+                    to.value - 8
+                } else {
+                    to.value + 8
+                };
                 SquareValue::to_square(index).get_square()
             } else {
                 to
@@ -199,8 +204,8 @@ impl ZobristKeys {
 
         // Castling also moves the rook
         if flag == MoveFlag::KingCastle || flag == MoveFlag::QueenCastle {
-            let squares = Piece::get_castling_squares(flag == MoveFlag::KingCastle, white).0;
-            let rook = if white {
+            let squares = Piece::get_castling_squares(flag == MoveFlag::KingCastle, color).0;
+            let rook = if color == Color::White {
                 Piece::WhiteRook
             } else {
                 Piece::BlackRook
@@ -231,10 +236,6 @@ impl ZobristKeys {
         hash ^= keys.black_to_move;
         hash ^= en_passant_key_before ^ keys.en_passant_key(after);
         hash
-    }
-
-    fn is_white(piece: Piece) -> bool {
-        piece.to_index() < 6
     }
 }
 
@@ -419,7 +420,7 @@ mod tests {
         let to = mv.get_to_sq().get_square();
         let moved = pos.piece_at(from.value);
         let captured = if flag == MoveFlag::EnPassantCapture {
-            if pos.turn {
+            if pos.turn == Color::White {
                 Piece::BlackPawn
             } else {
                 Piece::WhitePawn

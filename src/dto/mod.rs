@@ -1,6 +1,8 @@
 pub mod board;
 pub mod castling;
+pub mod color;
 pub mod direction;
+pub mod error;
 pub mod file;
 pub mod go_params;
 pub mod move_flag;

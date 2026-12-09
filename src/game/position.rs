@@ -1,3 +1,4 @@
+use crate::dto::color::Color;
 use std::fmt;
 
 use crate::dto::{
@@ -26,7 +27,7 @@ pub struct Position {
     pub w_knight: Board,
     pub b_knight: Board,
 
-    pub turn: bool,                      // true -> white, false -> black, start = true
+    pub turn: Color,                     // start = White
     pub castling_rights: CastlingRights, // start = all
 
     pub en_passant: Board, // start = 0
@@ -131,7 +132,7 @@ impl Default for Position {
             b_rook: Position::b_rook_starting_pos(),
             w_knight: Position::w_knight_starting_pos(),
             b_knight: Position::b_knight_starting_pos(),
-            turn: true,
+            turn: Color::White,
             castling_rights: CastlingRights::all(),
             en_passant: Board::empty_board(),
             fullmoves: 1,
@@ -201,9 +202,9 @@ impl Position {
         pieces_on_board
     }
 
-    pub fn get_occupancy(&self, turn: bool) -> Board {
+    pub fn get_occupancy(&self, turn: Color) -> Board {
         match turn {
-            true => Board {
+            Color::White => Board {
                 board: self.w_bishop.board
                     | self.w_king.board
                     | self.w_knight.board
@@ -211,7 +212,7 @@ impl Position {
                     | self.w_queen.board
                     | self.w_rook.board,
             },
-            false => Board {
+            Color::Black => Board {
                 board: self.b_bishop.board
                     | self.b_king.board
                     | self.b_knight.board

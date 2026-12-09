@@ -1,5 +1,5 @@
 use crate::{
-    dto::{board::Board, square::Square},
+    dto::{board::Board, color::Color, square::Square},
     utils::consts,
 };
 
@@ -58,21 +58,21 @@ impl Piece {
         ]
     }
 
-    pub fn get_piece_color(&self) -> bool {
+    pub fn get_piece_color(&self) -> Color {
         match self {
             Piece::WhitePawn
             | Piece::WhiteKnight
             | Piece::WhiteBishop
             | Piece::WhiteRook
             | Piece::WhiteQueen
-            | Piece::WhiteKing => true,
+            | Piece::WhiteKing => Color::White,
 
             Piece::BlackPawn
             | Piece::BlackKnight
             | Piece::BlackBishop
             | Piece::BlackRook
             | Piece::BlackQueen
-            | Piece::BlackKing => false,
+            | Piece::BlackKing => Color::Black,
 
             Piece::Empty => panic!("No piece found"),
         }
@@ -126,26 +126,26 @@ impl Piece {
         }
     }
 
-    pub fn get_second_last_rank_pawns(turn: bool) -> Board {
+    pub fn get_second_last_rank_pawns(turn: Color) -> Board {
         Board {
             board: match turn {
-                true => 0x00FF_0000_0000_0000,  // rank 7
-                false => 0x0000_0000_0000_FF00, // rank 2
+                Color::White => 0x00FF_0000_0000_0000, // rank 7
+                Color::Black => 0x0000_0000_0000_FF00, // rank 2
             },
         }
     }
 
-    pub fn get_starting_rank_pawns(turn: bool) -> Board {
+    pub fn get_starting_rank_pawns(turn: Color) -> Board {
         Board {
             board: match turn {
-                false => 0x00FF_0000_0000_0000, // rank 7
-                true => 0x0000_0000_0000_FF00,  // rank 2
+                Color::Black => 0x00FF_0000_0000_0000, // rank 7
+                Color::White => 0x0000_0000_0000_FF00, // rank 2
             },
         }
     }
 
-    pub fn get_pieces_for_color(turn: bool) -> [Self; 6] {
-        if turn {
+    pub fn get_pieces_for_color(turn: Color) -> [Self; 6] {
+        if turn == Color::White {
             [
                 Piece::WhiteBishop,
                 Piece::WhiteKing,
@@ -167,11 +167,10 @@ impl Piece {
     }
 
     /// Castling side: true -> OO, false -> OOO
-    /// turn: true -> white, false -> black
     /// Return [[King square, Rook Square, King Final Square, Rook Final Square], [In between squares]]
     ///
-    pub fn get_castling_squares(castling_side: bool, turn: bool) -> ([Square; 4], [Square; 3]) {
-        if turn {
+    pub fn get_castling_squares(castling_side: bool, turn: Color) -> ([Square; 4], [Square; 3]) {
+        if turn == Color::White {
             if castling_side {
                 (
                     [Square::E1, Square::H1, Square::G1, Square::F1],
