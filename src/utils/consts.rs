@@ -26,3 +26,5 @@ pub const RFP_MAX_DEPTH: usize = 6;
 pub const RFP_MARGIN: usize = 80;
 pub const FUTILITY_MAX_DEPTH: usize = 3;
 pub const FUTILITY_MARGIN: usize = 100;
+pub const ASPIRATION_DELTA: i32 = 25;
+pub const ASPIRATION_MIN_DEPTH: usize = 4;

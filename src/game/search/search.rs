@@ -17,8 +17,8 @@ use crate::{
     },
     game::{evaluation::evaluate::Evaluate, position::Position},
     utils::consts::{
-        INF_MATE_VALUE, LMR_MIN_DEPTH, LMR_MIN_MOVES, LMR_REDUCTION, MATE_VALUE, MAX_PLY,
-        NODES_CHECK_MASK, ONE_YEAR, TRANSPOSITION_CACHE_SIZE,
+        ASPIRATION_DELTA, ASPIRATION_MIN_DEPTH, INF_MATE_VALUE, LMR_MIN_DEPTH, LMR_MIN_MOVES,
+        LMR_REDUCTION, MATE_VALUE, MAX_PLY, NODES_CHECK_MASK, ONE_YEAR, TRANSPOSITION_CACHE_SIZE,
     },
 };
 
@@ -34,6 +34,8 @@ pub struct Search {
     pub stopped: bool,
     pub can_stop: bool,
     pub history: [[[i32; 64]; 64]; 2],
+    #[cfg(test)]
+    pub selective: bool,
 }
 
 impl Default for Search {
@@ -48,6 +50,8 @@ impl Default for Search {
             stopped: false,
             can_stop: false,
             history: [[[0; 64]; 64]; 2],
+            #[cfg(test)]
+            selective: true,
         }
     }
 }
@@ -65,6 +69,16 @@ impl Search {
         {
             self.stopped = true;
         }
+    }
+
+    #[cfg(not(test))]
+    fn selective(&self) -> bool {
+        true
+    }
+
+    #[cfg(test)]
+    fn selective(&self) -> bool {
+        self.selective
     }
 
     pub(crate) fn search_negamax(
@@ -123,7 +137,7 @@ impl Search {
             return (entry.best_move, self.score_from_tt(entry.score, ply));
         }
 
-        let res = if beta - alpha == 1 {
+        let res = if self.selective() && beta - alpha == 1 {
             self.reverse_futility_pruning(
                 pos,
                 params.depth,
@@ -140,7 +154,11 @@ impl Search {
 
         let eval = res.0;
 
-        let res = self.null_move_pruning(eval, pos, params, stop);
+        let res = if self.selective() {
+            self.null_move_pruning(eval, pos, params, stop)
+        } else {
+            None
+        };
         if let Some(score) = res {
             return (None, score);
         }
@@ -193,6 +211,7 @@ impl Search {
             let is_killer = killers.contains(&Some(mv));
 
             if i > 0
+                && self.selective()
                 && self.futility_prune(
                     eval,
                     depth,
@@ -210,6 +229,12 @@ impl Search {
             let undo_move = pos.make_move(mv, false);
             let gives_check = pos.in_check();
 
+            let new_depth = if gives_check && self.selective() && ply < MAX_PLY / 2 {
+                depth + 1
+            } else {
+                depth
+            };
+
             let new_eval = if i == 0 {
                 -self
                     .search_negamax(
@@ -219,6 +244,7 @@ impl Search {
                             ply: ply + 1,
                             alpha: -beta,
                             beta: -alpha,
+                            depth: new_depth,
                             null_pruning_allowed: NullMovePruningState::ALLOWED,
                             ..params
                         },
@@ -226,7 +252,8 @@ impl Search {
                     )
                     .1
             } else {
-                let reduce = i >= LMR_MIN_MOVES
+                let reduce = self.selective()
+                    && i >= LMR_MIN_MOVES
                     && depth - current_depth >= LMR_MIN_DEPTH
                     && is_quiet
                     && !is_killer
@@ -245,14 +272,14 @@ impl Search {
                 }
                 // PVS
                 if score > alpha {
-                    score = -self
-                        .search_negamax(pos, child(current_depth + 1, -alpha - 1, -alpha), stop)
-                        .1;
+                    let mut new_search_params = child(current_depth + 1, -alpha - 1, -alpha);
+                    new_search_params.depth = new_depth;
+                    score = -self.search_negamax(pos, new_search_params, stop).1;
                 }
                 if score > alpha && score < beta {
-                    score = -self
-                        .search_negamax(pos, child(current_depth + 1, -beta, -alpha), stop)
-                        .1;
+                    let mut new_search_params = child(current_depth + 1, -beta, -alpha);
+                    new_search_params.depth = new_depth;
+                    score = -self.search_negamax(pos, new_search_params, stop).1;
                 }
                 score
             };
@@ -430,6 +457,19 @@ impl Search {
         best_score
     }
 
+    fn reset(&mut self) {
+        self.history
+            .iter_mut()
+            .flatten()
+            .flatten()
+            .for_each(|h| *h /= 2);
+        self.killer_moves = [[None; 2]; MAX_PLY as usize];
+        self.hard_deadline = Instant::now() + ONE_YEAR;
+        self.stopped = false;
+        self.can_stop = false;
+        self.nodes_counted = 0;
+    }
+
     pub fn search(
         &mut self,
         pos: &mut Position,
@@ -437,21 +477,10 @@ impl Search {
         stop: &Arc<AtomicBool>,
         is_benchmark: bool,
     ) -> (Option<Move>, i32) {
+        self.reset();
+
         let mut result: (Option<Move>, i32) = (None, 0);
-
-        // Reset
-        self.history
-            .iter_mut()
-            .flatten()
-            .flatten()
-            .for_each(|h| *h /= 2);
-        self.killer_moves = [[None; 2]; MAX_PLY as usize];
         self.nodes_limit = limits.nodes.unwrap_or(u64::MAX);
-        self.hard_deadline = Instant::now() + ONE_YEAR;
-        self.stopped = false;
-        self.can_stop = false;
-        self.nodes_counted = 0;
-
         if let Some(hard_deadline) = limits.hard_deadline {
             self.hard_deadline = hard_deadline;
         }
@@ -466,28 +495,73 @@ impl Search {
                 break;
             }
 
-            let r = self.search_negamax(
-                pos,
-                SearchParams {
-                    depth: i,
-                    current_depth: 0,
-                    ply: 0,
-                    alpha: -INF_MATE_VALUE,
-                    beta: INF_MATE_VALUE,
-                    ..Default::default()
-                },
-                stop,
-            );
+            // Aspirational window
+            let use_full_window =
+                i < ASPIRATION_MIN_DEPTH || result.1.abs() >= MATE_VALUE - MAX_PLY;
+
+            let mut delta = ASPIRATION_DELTA;
+            let mut alpha = result.1 - delta;
+            let mut beta = result.1 + delta;
+
+            let r = if use_full_window {
+                self.search_negamax(
+                    pos,
+                    SearchParams {
+                        depth: i,
+                        current_depth: 0,
+                        ply: 0,
+                        alpha: -INF_MATE_VALUE,
+                        beta: INF_MATE_VALUE,
+                        ..Default::default()
+                    },
+                    stop,
+                )
+            } else {
+                // Aspirational window
+
+                loop {
+                    let temp = self.search_negamax(
+                        pos,
+                        SearchParams {
+                            depth: i,
+                            current_depth: 0,
+                            ply: 0,
+                            alpha,
+                            beta,
+                            ..Default::default()
+                        },
+                        stop,
+                    );
+
+                    self.set_stopped(stop);
+                    if self.stopped {
+                        break temp;
+                    }
+                    if temp.1 <= alpha {
+                        alpha = (alpha - delta).max(-INF_MATE_VALUE);
+                    } else if temp.1 >= beta {
+                        beta = (beta + delta).min(INF_MATE_VALUE);
+                    } else {
+                        break temp;
+                    }
+                    delta *= 2;
+                }
+            };
+
             self.set_stopped(stop);
             if self.stopped {
                 break;
             }
 
             result = r;
+
             self.can_stop = true;
 
             if !is_benchmark {
-                println!("{}", self.get_info(i as u8, r.1, limits.start_time, pos));
+                println!(
+                    "{}",
+                    self.get_info(i as u8, result.1, limits.start_time, pos)
+                );
             }
 
             if self.nodes_counted >= self.nodes_limit || Instant::now() >= self.hard_deadline {
@@ -529,6 +603,17 @@ mod tests {
 
     const START: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
     const KIWIPETE: &str = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1";
+
+    /// A search with RFP, null move, futility pruning, LMR and check extensions switched
+    /// off, so its score must match plain alpha-beta exactly
+    fn exact_search_fen(fen: &str, depth: usize) -> i32 {
+        let mut search = Search {
+            selective: false,
+            ..Search::default()
+        };
+        let mut pos = Position::from_fen(fen).unwrap();
+        search_to_depth(&mut search, &mut pos, depth).1
+    }
 
     fn search_fen(fen: &str, depth: usize) -> (Option<String>, i32) {
         let mut search = Search::default();
@@ -865,9 +950,10 @@ mod tests {
 
     #[test]
     fn table_gives_the_same_scores_as_plain_alpha_beta() {
-        // LMR reduces moves once LMR_MIN_DEPTH plies are left, which changes scores on
-        // purpose, so only compare at depths where it can't apply. Below that, PVS and the
-        // table must still give exactly the plain alpha-beta score
+        // with the selective parts switched off, PVS and the table must give exactly the
+        // plain alpha-beta score. Also catches iterative deepening getting stuck: the start
+        // position scores 0 at depth 2 and 35 at depth 3, so a search that stops deepening
+        // fails at depth 3
         for (fen, max_depth) in [
             (START, 3),
             (KIWIPETE, 2),
@@ -885,9 +971,9 @@ mod tests {
                 2,
             ),
         ] {
-            for depth in 1..=max_depth.min(LMR_MIN_DEPTH - 1) {
+            for depth in 1..=max_depth {
                 assert_eq!(
-                    search_fen(fen, depth).1,
+                    exact_search_fen(fen, depth),
                     reference_fen(fen, depth),
                     "{fen} depth {depth}"
                 );
@@ -898,8 +984,12 @@ mod tests {
     #[test]
     fn reusing_the_table_across_searches_gives_the_same_result() {
         // one Search for several positions in a row, like a game: old entries must not
-        // leak into the answers for new positions
-        let mut search = Search::default();
+        // leak into the answers for new positions. Selective parts are off so the score
+        // can be compared with plain alpha-beta
+        let mut search = Search {
+            selective: false,
+            ..Search::default()
+        };
         for fen in [
             START,
             "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",

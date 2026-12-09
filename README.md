@@ -1,17 +1,34 @@
 # Shiny Engine
 
-A chess engine written in Rust, built from scratch with the goal of becoming an NNUE engine: bitboards, move generation, alpha-beta search, and eventually a neural-network evaluation.
+A UCI chess engine written in Rust, built from scratch with the goal of becoming an NNUE engine.
 
-> **Status:** early development. The board representation, FEN parsing and the move encoding are in place. Attack tables and move generation are next. The engine can't play a game yet. See [ROADMAP.md](ROADMAP.md) for the full plan.
+> **Status:** plays full games over UCI and plays rated games on Lichess as **shiny_engine**. Evaluation is PeSTO for now; NNUE comes later. See [ROADMAP.md](ROADMAP.md) for what's next.
 
-## Features so far
+## Features
 
-- **Bitboard board representation:** one 64-bit board per piece type and colour
-- **FEN support**
-  - `Position::to_fen()`
-  - `Position::from_fen(fen)` with detailed errors (`FenError`) for malformed input
-  - Position checks after parsing (`PositionError`): one king per side, no pawns on the back ranks, castling rights that match the board, a consistent en passant square
-- **Move encoding:** a compact 16-bit `Move` with from square, to square and a 4-bit `MoveFlag`, plus UCI output (`e2e4`, `e7e8q`)
+**Board and move generation**
+- Bitboards with magic bitboards for sliding pieces
+- Legal move generation, verified with perft against published counts
+- Make/unmake with incremental Zobrist hashing
+- FEN parsing with detailed errors and position validation
+
+**Search**
+- Iterative deepening with aspiration windows
+- Negamax alpha-beta with principal variation search
+- Transposition table
+- Quiescence search with delta pruning and static exchange evaluation (SEE)
+- Null-move pruning, reverse futility pruning, futility pruning
+- Late move reductions, check extensions
+- Move ordering: hash move, MVV-LVA, killer moves, history heuristic
+- Draw detection: fifty-move rule, threefold repetition, insufficient material
+
+**Evaluation**
+- PeSTO tapered evaluation (material and piece-square tables)
+
+**UCI and time management**
+- `uci`, `isready`, `ucinewgame`, `position`, `go`, `stop`, `quit`, `bench`
+- `go` with `wtime` / `btime` / `winc` / `binc` / `movestogo` / `movetime` / `depth` / `nodes` / `infinite`
+- Search runs on its own thread; soft and hard time limits
 
 ## Getting started
 
@@ -20,54 +37,58 @@ You need a Rust toolchain with edition 2024 support (Rust 1.85 or newer).
 ```bash
 git clone git@github.com:nihal-ramaswamy/shiny-engine.git
 cd shiny-engine
-cargo run
+cargo build --release
 ```
 
-`cargo run` prints the starting position:
-
-```
-  +-----------------+
-8 | r n b q k b n r |
-7 | p p p p p p p p |
-6 | . . . . . . . . |
-5 | . . . . . . . . |
-4 | . . . . . . . . |
-3 | . . . . . . . . |
-2 | P P P P P P P P |
-1 | R N B Q K B N R |
-  +-----------------+
-    a b c d e f g h
-
-FEN: rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
-```
-
-### Running the tests
+Run the engine and talk UCI to it, or load `target/release/shiny_engine` in any UCI GUI:
 
 ```bash
-cargo test
+cargo run --release
 ```
+
+Bench (fixed set of positions, prints nodes and nps):
+
+```bash
+cargo run --release -- bench        # depth 5
+cargo run --release -- bench 7
+```
+
+### Tests
+
+```bash
+cargo test                              # fast tests
+cargo test --release -- --ignored       # deep perft runs (~2 min)
+```
+
+### SPRT
+
+`scripts/Makefile` builds a baseline from a commit and runs SPRT matches with [fastchess](https://github.com/Disservin/fastchess):
+
+```bash
+cd scripts
+make base BASE=<commit>    # build the baseline
+make sprt                  # working tree vs baseline
+make sanity                # baseline vs itself
+```
+
+Paths to fastchess and the opening book are set at the top of the Makefile.
 
 ## Project layout
 
 ```
 src/
 ├── main.rs
-├── dto/                  # small value types
-│   ├── board.rs          # Board (u64 bitboard) and its helpers
-│   ├── castling.rs       # CastlingRights
-│   ├── direction.rs      # compass directions for bitboard shifts
-│   ├── file.rs, rank.rs  # files a–h and ranks 1–8
-│   ├── move_flag.rs      # MoveFlag: the 4-bit move type
-│   ├── piece.rs          # Piece
-│   └── square.rs         # Square / SquareValue (a1 … h8)
+├── dto/                  # value types: Board, Square, Piece, Color, Move, MoveFlag, MoveList, ...
+│   └── error/            # FenError, PositionError, UciError
 ├── game/
-│   ├── position.rs       # Position: piece bitboards, side to move, castling, en passant, clocks
-│   └── position/
-│       ├── fen.rs        # from_fen / to_fen
-│       ├── moves.rs      # Move (16-bit encoding) and to_uci
-│       └── validate.rs   # position checks run after FEN parsing
+│   ├── attack_tables/    # knight, king, pawn and magic sliding-piece attacks
+│   ├── position.rs       # Position
+│   ├── position/         # FEN, validation, move generation, make/unmake, attacks, draws
+│   ├── evaluation/       # PeSTO evaluation
+│   ├── search/           # search, move ordering, pruning, transposition table, info output, bench
+│   └── uci/              # UCI loop
 └── utils/
-    └── errors.rs         # FenError, PositionError
+    └── consts.rs         # search and evaluation constants
 ```
 
 ## Conventions
@@ -109,9 +130,3 @@ The flag codes follow the [Chess Programming Wiki](https://www.chessprogramming.
 | 5 | en passant capture |
 | 8–11 | promotion to knight / bishop / rook / queen |
 | 12–15 | promotion with capture (same order) |
-
-Bit 2 (value 4) marks a capture and bit 3 (value 8) marks a promotion. Codes 6 and 7 are unused.
-
-## Roadmap
-
-Next up are attack tables, move generation, make/unmake with Zobrist hashing, and perft testing. After that come the UCI protocol, a simple evaluation, alpha-beta search and, finally, NNUE. The full list is in [ROADMAP.md](ROADMAP.md).
