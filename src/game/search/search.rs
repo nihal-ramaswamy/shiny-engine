@@ -73,12 +73,12 @@ impl Search {
     }
 
     #[cfg(not(test))]
-    fn selective(&self) -> bool {
+    pub(super) fn selective(&self) -> bool {
         true
     }
 
     #[cfg(test)]
-    fn selective(&self) -> bool {
+    pub(super) fn selective(&self) -> bool {
         self.selective
     }
 
@@ -231,6 +231,20 @@ impl Search {
 
             let undo_move = pos.make_move(mv, false);
             let gives_check = pos.in_check();
+
+            // Late Move Pruning
+            if self.late_move_pruning(
+                depth - current_depth,
+                beta,
+                alpha,
+                in_check,
+                gives_check,
+                is_quiet,
+                quiet_moves_history.len(),
+            ) {
+                pos.unmake_move(undo_move);
+                continue;
+            }
 
             let new_depth = if gives_check && self.selective() && ply < MAX_PLY / 2 {
                 depth + 1

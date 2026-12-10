@@ -28,3 +28,5 @@ pub const FUTILITY_MAX_DEPTH: usize = 3;
 pub const FUTILITY_MARGIN: usize = 100;
 pub const ASPIRATION_DELTA: i32 = 25;
 pub const ASPIRATION_MIN_DEPTH: usize = 4;
+pub const LMP_DEPTH: usize = 3;
+pub const LMP_BASE: usize = 3;

@@ -16,8 +16,8 @@ use crate::{
     },
     game::{evaluation::evaluate::Evaluate, position::Position, search::search::Search},
     utils::consts::{
-        self, FUTILITY_MARGIN, FUTILITY_MAX_DEPTH, MATE_VALUE, MAX_PLY, NULL_MOVE_PRUNING_DEPTH,
-        RFP_MARGIN, RFP_MAX_DEPTH,
+        self, FUTILITY_MARGIN, FUTILITY_MAX_DEPTH, LMP_BASE, LMP_DEPTH, MATE_VALUE, MAX_PLY,
+        NULL_MOVE_PRUNING_DEPTH, RFP_MARGIN, RFP_MAX_DEPTH,
     },
 };
 
@@ -141,6 +141,27 @@ impl Search {
             }
         }
         return (eval, None);
+    }
+
+    // in_check -> current node was in check
+    // gives_check -> current move gives check
+    pub(super) fn late_move_pruning(
+        &self,
+        remaining_depth: usize,
+        beta: i32,
+        alpha: i32,
+        in_check: bool,
+        gives_check: bool,
+        is_quiet: bool,
+        quiet_moves_searched: usize,
+    ) -> bool {
+        beta - alpha == 1 // is not a PV node
+            && !in_check
+            && !gives_check
+            && is_quiet
+            && remaining_depth <= LMP_DEPTH
+            && quiet_moves_searched >= LMP_BASE + (remaining_depth * remaining_depth)
+            && self.selective()
     }
 
     pub(super) fn null_move_pruning(
