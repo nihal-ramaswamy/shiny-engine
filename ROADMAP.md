@@ -4,13 +4,13 @@
 - [ ] SPRT futility commit `7e8a7d0` vs PVS + LMR `57e67e7`
 - [ ] Find out which change the +44.6 Elo run tested
 - [ ] Null move: try other reduction sizes
-- [ ] Tests for null move
-- [ ] Test that the search always returns a move when stopped
+- [x] Tests for null move
+- [x] Test that the search always returns a move when stopped
 
 ## Search
-- [ ] Late move pruning
-- [ ] History malus / gravity
-- [ ] Use history in LMR
+- [x] Late move pruning
+- [x] History malus / gravity
+- [x] Use history in LMR (with log-based LMR table)
 - [ ] Capture history and continuation history
 - [ ] SEE in main-search move ordering
 - [ ] Decide on quiet checks in quiescence
@@ -33,9 +33,10 @@
 ## Performance
 - [ ] Time bench positions individually
 - [ ] Profile before optimising
-- [ ] Faster legality checking
+- [ ] Faster legality checking: legal move generation with check and pin masks
 - [ ] Generate captures directly for quiescence
 - [ ] Faster gives-check detection
+- [ ] Compile-time side to move: const generics (`fn gen_moves<const WHITE: bool>`) for move generation
 - [ ] Lazy move ordering
 - [ ] SEE without allocations
 - [ ] Incremental evaluation
