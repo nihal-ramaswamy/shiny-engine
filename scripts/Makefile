@@ -53,7 +53,7 @@ base:
 	git -C $(REPO) archive $(BASE) | tar -x -C $(BASE_SRC)
 	cd $(BASE_SRC) && CARGO_TARGET_DIR=$(SPRT_DIR)/base-target cargo build --release
 	bin=$$(sed -n 's/^name *= *"\(.*\)"/\1/p' $(BASE_SRC)/Cargo.toml | head -1) && \
-		cp $(SPRT_DIR)/base-target/release/$$bin $(BASE_BIN)
+		rm -f $(BASE_BIN) && cp $(SPRT_DIR)/base-target/release/$$bin $(BASE_BIN)
 	@git -C $(REPO) rev-parse --short $(BASE) > $(SPRT_DIR)/base.commit
 	@echo "baseline = $$(cat $(SPRT_DIR)/base.commit)"
 
@@ -64,14 +64,14 @@ new:
 ifeq ($(NEW),)
 	cd $(REPO) && cargo build --release
 	bin=$$(sed -n 's/^name *= *"\(.*\)"/\1/p' $(REPO)/Cargo.toml | head -1) && \
-		cp $(REPO)/target/release/$$bin $(NEW_BIN)
+		rm -f $(NEW_BIN) && cp $(REPO)/target/release/$$bin $(NEW_BIN)
 	@echo "working tree" > $(SPRT_DIR)/new.commit
 else
 	rm -rf $(NEW_SRC) && mkdir -p $(NEW_SRC)
 	git -C $(REPO) archive $(NEW) | tar -x -C $(NEW_SRC)
 	cd $(NEW_SRC) && CARGO_TARGET_DIR=$(SPRT_DIR)/new-target cargo build --release
 	bin=$$(sed -n 's/^name *= *"\(.*\)"/\1/p' $(NEW_SRC)/Cargo.toml | head -1) && \
-		cp $(SPRT_DIR)/new-target/release/$$bin $(NEW_BIN)
+		rm -f $(NEW_BIN) && cp $(SPRT_DIR)/new-target/release/$$bin $(NEW_BIN)
 	@git -C $(REPO) rev-parse --short $(NEW) > $(SPRT_DIR)/new.commit
 endif
 

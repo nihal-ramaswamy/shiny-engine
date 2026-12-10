@@ -1,0 +1,147 @@
+name: SPRT
+
+# Plays the pull request's engine against main with fastchess and passes only if the
+# SPRT accepts H1. Require the "SPRT" check in main's branch protection to block
+# merging until it passes.
+#
+# Bounds:
+#   default               [0, 5]   the change must gain Elo
+#   label "sprt-nonreg"   [-5, 0]  the change must not lose Elo (cleanups, simplifications)
+# After adding or removing the label, re-run the workflow from the pull request's Checks tab.
+#
+# If the bench node count is the same on both sides, the search didn't change
+# (refactors, tests, docs), so the SPRT is skipped and the check passes.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number to test
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: sprt-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  FASTCHESS_TAG: v1.8.3-alpha
+  BOOK: UHO_Lichess_4852_v1.epd
+  TC: 8+0.08
+  BENCH_DEPTH: 5
+
+jobs:
+  sprt:
+    name: SPRT
+    runs-on: ubuntu-latest
+    timeout-minutes: 355 # GitHub stops jobs at 6 hours
+    steps:
+      - name: Find the pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+        run: |
+          gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json baseRefOid,headRefOid,labels > pr.json
+          echo "base=$(jq -r .baseRefOid pr.json)" >> "$GITHUB_OUTPUT"
+          echo "head=$(jq -r .headRefOid pr.json)" >> "$GITHUB_OUTPUT"
+          # Labels are read now, not from the event, so a re-run picks up label changes.
+          if jq -e '.labels[] | select(.name == "sprt-nonreg")' pr.json > /dev/null; then
+            echo "elo0=-5" >> "$GITHUB_OUTPUT"; echo "elo1=0" >> "$GITHUB_OUTPUT"
+          else
+            echo "elo0=0" >> "$GITHUB_OUTPUT"; echo "elo1=5" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.pr.outputs.head }}
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build base and new
+        env:
+          BASE_SHA: ${{ steps.pr.outputs.base }}
+        run: |
+          mkdir -p engines
+          binary_name() { sed -n 's/^name *= *"\(.*\)"/\1/p' "$1/Cargo.toml" | head -1; }
+
+          cargo build --release
+          cp "target/release/$(binary_name .)" engines/new
+
+          git worktree add ../base "$BASE_SHA"
+          (cd ../base && cargo build --release)
+          cp "../base/target/release/$(binary_name ../base)" engines/base
+
+      - name: Compare bench node counts
+        id: bench
+        run: |
+          nodes() { "$1" bench "$BENCH_DEPTH" | sed -n 's/^Total: \([0-9]*\) nodes.*/\1/p'; }
+          base=$(nodes engines/base)
+          new=$(nodes engines/new)
+          echo "base $base, new $new"
+          {
+            echo "### Bench (depth $BENCH_DEPTH)"
+            echo "base: $base nodes, new: $new nodes"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$base" ] && [ "$base" = "$new" ]; then
+            echo "Node counts are identical: the search didn't change, so no SPRT is needed." >> "$GITHUB_STEP_SUMMARY"
+            echo "same=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "same=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Cache fastchess
+        if: steps.bench.outputs.same != 'true'
+        id: fastchess-cache
+        uses: actions/cache@v4
+        with:
+          path: fastchess-bin
+          key: fastchess-${{ env.FASTCHESS_TAG }}-${{ runner.os }}
+
+      - name: Build fastchess
+        if: steps.bench.outputs.same != 'true' && steps.fastchess-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "$FASTCHESS_TAG" https://github.com/Disservin/fastchess.git fastchess-src
+          make -C fastchess-src -j"$(nproc)"
+          mkdir -p fastchess-bin && cp fastchess-src/fastchess fastchess-bin/
+
+      - name: Cache opening book
+        if: steps.bench.outputs.same != 'true'
+        id: book-cache
+        uses: actions/cache@v4
+        with:
+          path: book
+          key: book-${{ env.BOOK }}
+
+      - name: Download opening book
+        if: steps.bench.outputs.same != 'true' && steps.book-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/official-stockfish/books.git books-src
+          git -C books-src sparse-checkout set --no-cone "/$BOOK.zip"
+          mkdir -p book && unzip -o "books-src/$BOOK.zip" -d book
+
+      - name: Run SPRT
+        if: steps.bench.outputs.same != 'true'
+        env:
+          ELO0: ${{ steps.pr.outputs.elo0 }}
+          ELO1: ${{ steps.pr.outputs.elo1 }}
+          TIME_LIMIT: 330m
+          OUT_DIR: sprt-out
+        run: bash scripts/sprt_ci.sh engines/new engines/base "book/$BOOK" fastchess-bin/fastchess
+
+      - name: Upload games
+        if: always() && steps.bench.outputs.same != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: sprt-games
+          path: sprt-out/
+          if-no-files-found: ignore

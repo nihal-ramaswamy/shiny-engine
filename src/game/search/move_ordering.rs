@@ -1,5 +1,5 @@
 use crate::{
-    dto::{color::Color, move_flag::MoveFlag, moves::Move, piece::Piece, square::SquareValue},
+    dto::{move_flag::MoveFlag, moves::Move, piece::Piece, square::SquareValue},
     game::{position::Position, search::search::Search},
     utils::consts::{CAPTURE_SCORE, HISTORY_MAX, KILLER_1_SCORE, KILLER_2_SCORE},
 };
