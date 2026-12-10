@@ -22,7 +22,7 @@ pub(super) struct LMR;
 
 impl LMR {
     pub(super) fn lmr(history_entry: i32, remaining: usize, index: usize) -> usize {
-        (LMR_TABLE[remaining][index] as i32 - history_entry / (HISTORY_MAX / 8))
+        (LMR_TABLE[remaining][index] as i32 - history_entry / (3 * HISTORY_MAX / 8))
             .clamp(1, remaining as i32 - 1) as usize
     }
 }

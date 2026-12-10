@@ -11,6 +11,24 @@ impl Position {
             >= 3
     }
 
+    /// In search, we need to check if the hash has occured twice
+    pub fn is_threefold_repetition_in_search(&self, root_index: usize) -> bool {
+        let window = self.halfmoves.min(self.plies_from_null) as usize + 1;
+        let start = self.history.len().saturating_sub(window);
+        let last = self.history.len() - 1; // the current position itself
+
+        let mut count = 0;
+        for i in start..last {
+            if self.history[i] == self.hash {
+                if i > root_index {
+                    return true; // earlier occurrence inside the search tree
+                }
+                count += 1; // earlier occurrence at or before the root
+            }
+        }
+        count >= 2 // 2 earlier + current = a real threefold
+    }
+
     pub fn is_insufficient_material(&self) -> bool {
         let heavy = self.w_pawns.board
             | self.b_pawns.board

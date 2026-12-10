@@ -10,10 +10,12 @@ use crate::{
         move_flag::MoveFlag::{self},
         move_list::MoveList,
         moves::Move,
+        piece::Piece,
         search_params::{
             NullMovePruningState::{self},
             SearchParams,
         },
+        square::Square,
         transposition_cache_entry::{AlphaBetaBound, TranspositionCacheEntry},
     },
     game::{evaluation::evaluate::Evaluate, position::Position, search::lmr::LMR},
@@ -36,6 +38,8 @@ pub struct Search {
     pub can_stop: bool,
     pub quiet_move_history: [[[i32; 64]; 64]; 2],
     pub capture_history: [[[i32; 6]; 64]; 12], // [moved_piece][to_square][piece type]
+    pub continuation_history: Box<[[[[i16; 64]; 12]; 64]]>, // Box<[[[[i16; 64]; 12]; 64]]>,
+    pub root_index: usize,
     #[cfg(test)]
     pub selective: bool,
 }
@@ -53,6 +57,8 @@ impl Default for Search {
             can_stop: false,
             quiet_move_history: [[[0; 64]; 64]; 2],
             capture_history: [[[0; 6]; 64]; 12],
+            continuation_history: vec![[[[0; 64]; 12]; 64]; 12].into_boxed_slice(),
+            root_index: 0,
             #[cfg(test)]
             selective: true,
         }
@@ -89,6 +95,7 @@ impl Search {
         pos: &mut Position,
         params: SearchParams,
         stop: &Arc<AtomicBool>,
+        move_stack: &mut Vec<Option<(Piece, Square)>>,
     ) -> (Option<Move>, i32) {
         let SearchParams {
             depth,
@@ -105,7 +112,9 @@ impl Search {
             }
         }
 
-        if ply > 0 && (pos.halfmoves >= 100 || pos.is_threefold_repetition()) {
+        if ply > 0
+            && (pos.halfmoves >= 100 || pos.is_threefold_repetition_in_search(self.root_index))
+        {
             return (None, 0);
         }
 
@@ -125,6 +134,17 @@ impl Search {
                 ),
             );
         }
+
+        let cont_hist_1 = if ply >= 1 {
+            move_stack[ply as usize - 1]
+        } else {
+            None
+        };
+        let cont_hist_2 = if ply >= 2 {
+            move_stack[ply as usize - 2]
+        } else {
+            None
+        };
 
         self.nodes_counted += 1;
 
@@ -158,7 +178,7 @@ impl Search {
         let eval = res.0;
 
         let res = if self.selective() {
-            self.null_move_pruning(eval, pos, params, stop)
+            self.null_move_pruning(eval, pos, params, stop, move_stack)
         } else {
             None
         };
@@ -172,7 +192,9 @@ impl Search {
             .get(ply as usize)
             .copied()
             .unwrap_or([None; 2]);
-        moves.sort_by_cached_key(|m1| -self.get_move_order_value(pos, *m1, killers));
+        moves.sort_by_cached_key(|m1| {
+            -self.get_move_order_value(pos, *m1, killers, cont_hist_1, cont_hist_2)
+        });
         if moves.is_empty() {
             return if pos.in_check() {
                 (None, -MATE_VALUE + ply)
@@ -216,7 +238,7 @@ impl Search {
             let is_quiet = !flag.is_capture() && !flag.is_promotion();
             let is_capture = flag.is_capture();
             let is_killer = killers.contains(&Some(mv));
-            let h = self.quiet_history(pos, mv);
+            let h = self.quiet_score(pos, mv, cont_hist_1, cont_hist_2);
 
             if i > 0
                 && self.selective()
@@ -234,6 +256,10 @@ impl Search {
                 continue;
             }
 
+            move_stack.push(Some((
+                pos.piece_at(mv.get_from_sq().get_square().value),
+                mv.get_to_sq(),
+            )));
             let undo_move = pos.make_move(mv, false);
             let gives_check = pos.in_check();
 
@@ -248,6 +274,7 @@ impl Search {
                 quiet_moves_history.len(),
             ) {
                 pos.unmake_move(undo_move);
+                move_stack.pop();
                 continue;
             }
 
@@ -278,6 +305,7 @@ impl Search {
                             ..params
                         },
                         stop,
+                        move_stack,
                     )
                     .1
             } else {
@@ -300,6 +328,7 @@ impl Search {
                                 -alpha,
                             ),
                             stop,
+                            move_stack,
                         )
                         .1;
                 }
@@ -307,16 +336,21 @@ impl Search {
                 if score > alpha {
                     let mut new_search_params = child(current_depth + 1, -alpha - 1, -alpha);
                     new_search_params.depth = new_depth;
-                    score = -self.search_negamax(pos, new_search_params, stop).1;
+                    score = -self
+                        .search_negamax(pos, new_search_params, stop, move_stack)
+                        .1;
                 }
                 if score > alpha && score < beta {
                     let mut new_search_params = child(current_depth + 1, -beta, -alpha);
                     new_search_params.depth = new_depth;
-                    score = -self.search_negamax(pos, new_search_params, stop).1;
+                    score = -self
+                        .search_negamax(pos, new_search_params, stop, move_stack)
+                        .1;
                 }
                 score
             };
             pos.unmake_move(undo_move);
+            move_stack.pop();
 
             self.set_stopped(stop);
             if self.stopped {
@@ -327,7 +361,14 @@ impl Search {
                 best_move = Some(mv);
             }
             if alpha >= beta {
-                self.store_quiet_move_history(pos, mv, depth - current_depth, &quiet_moves_history);
+                self.store_quiet_move_history(
+                    pos,
+                    mv,
+                    depth - current_depth,
+                    &quiet_moves_history,
+                    cont_hist_1,
+                    cont_hist_2,
+                );
                 self.store_capture_move_history(pos, mv, depth - current_depth, &capture_history);
                 self.store_killer(mv, ply);
                 break;
@@ -422,7 +463,7 @@ impl Search {
 
         if !in_check {
             captures.retain(|f| Self::delta_pruning(f, eval, alpha, pos));
-            captures.retain(|f| Self::static_evaluation_exchange(f, pos));
+            captures.retain(|f| Self::static_evaluation_exchange(f, pos, 0));
         }
 
         let mut best_move: Option<Move> = None;
@@ -502,6 +543,7 @@ impl Search {
         self.stopped = false;
         self.can_stop = false;
         self.nodes_counted = 0;
+        self.root_index = 0;
     }
 
     pub fn search(
@@ -512,6 +554,8 @@ impl Search {
         is_benchmark: bool,
     ) -> (Option<Move>, i32) {
         self.reset();
+
+        self.root_index = pos.history.len() - 1;
 
         let mut result: (Option<Move>, i32) = (None, 0);
         self.nodes_limit = limits.nodes.unwrap_or(u64::MAX);
@@ -549,6 +593,7 @@ impl Search {
                         ..Default::default()
                     },
                     stop,
+                    &mut vec![],
                 )
             } else {
                 // Aspirational window
@@ -565,6 +610,7 @@ impl Search {
                             ..Default::default()
                         },
                         stop,
+                        &mut vec![],
                     );
 
                     self.set_stopped(stop);
@@ -671,6 +717,7 @@ mod tests {
                 ..Default::default()
             },
             &Arc::new(AtomicBool::new(false)),
+            &mut vec![None; 1],
         )
     }
 
@@ -798,7 +845,7 @@ mod tests {
                 "g1f3", "g8f6", "f3g1", "f6g8", "g1f3", "g8f6", "f3g1", "f6g8",
             ],
         );
-        assert!(pos.is_threefold_repetition());
+        assert!(pos.is_threefold_repetition_in_search(7));
         let (_, score) = below_root(&mut pos, 2);
         assert_eq!(score, 0);
     }
@@ -829,7 +876,7 @@ mod tests {
                 "g1f3", "g8f6", "f3g1", "f6g8", "g1f3", "g8f6", "f3g1", "f6g8",
             ],
         );
-        assert!(pos.is_threefold_repetition());
+        assert!(pos.is_threefold_repetition_in_search(7));
         let (mv, _) = search_to_depth(&mut search, &mut pos, 2);
         assert!(mv.is_some());
     }
@@ -924,7 +971,9 @@ mod tests {
         mut alpha: i32,
         beta: i32,
     ) -> i32 {
-        if ply > 0 && (pos.halfmoves >= 100 || pos.is_threefold_repetition()) {
+        if ply > 0
+            && (pos.halfmoves >= 100 || pos.is_threefold_repetition_in_search(search.root_index))
+        {
             return 0;
         }
         if depth == 0 {
@@ -1067,6 +1116,7 @@ mod tests {
                 ..Default::default()
             },
             &Arc::new(AtomicBool::new(false)),
+            &mut vec![None; 1],
         );
         assert_eq!(score, 12345);
     }
@@ -1089,6 +1139,7 @@ mod tests {
                 ..Default::default()
             },
             &Arc::new(AtomicBool::new(false)),
+            &mut vec![None; 1],
         );
         assert_ne!(score, 12345);
         assert_eq!(score, below_root(&mut pos, 2).1);
@@ -1112,6 +1163,7 @@ mod tests {
                 ..Default::default()
             },
             &Arc::new(AtomicBool::new(false)),
+            &mut vec![None; 1],
         );
         assert_ne!(score, 12345);
     }
@@ -1140,6 +1192,7 @@ mod tests {
                     ..Default::default()
                 },
                 &Arc::new(AtomicBool::new(false)),
+                &mut vec![None; 1],
             );
             if used {
                 assert_eq!(got, score, "{bound:?} {score}");
@@ -1190,6 +1243,7 @@ mod tests {
                 ..Default::default()
             },
             &Arc::new(AtomicBool::new(false)),
+            &mut vec![None; 1],
         );
         assert_eq!(pos.to_fen(), fen_before);
         assert_ne!(mv, Some(foreign));
@@ -1228,6 +1282,7 @@ mod tests {
                 ..Default::default()
             },
             &Arc::new(AtomicBool::new(false)),
+            &mut vec![None; 1],
         );
         let entry = *slot(&mut search, &pos);
         assert_eq!(entry.bound, AlphaBetaBound::Upper);
@@ -1246,6 +1301,7 @@ mod tests {
                 ..Default::default()
             },
             &Arc::new(AtomicBool::new(false)),
+            &mut vec![None; 1],
         );
         let entry = *slot(&mut search, &pos);
         assert_eq!(entry.bound, AlphaBetaBound::Lower);
@@ -1268,6 +1324,7 @@ mod tests {
                 ..Default::default()
             },
             &Arc::new(AtomicBool::new(false)),
+            &mut vec![None; 1],
         );
         let entry = *slot(&mut search, &pos);
         assert_eq!(entry.bound, AlphaBetaBound::Exact);
@@ -1293,6 +1350,7 @@ mod tests {
                     ..Default::default()
                 },
                 &Arc::new(AtomicBool::new(false)),
+                &mut vec![None; ply_u],
             )
             .1
     }
@@ -1365,6 +1423,7 @@ mod tests {
                 ..Default::default()
             },
             &Arc::new(AtomicBool::new(false)),
+            &mut vec![None; 3],
         );
         // there is no real mate here, so the search fails low and returns alpha
         assert_eq!(got, MATE_VALUE - 10);
@@ -1413,17 +1472,19 @@ mod tests {
 
     #[test]
     fn killers_order_after_captures_and_before_quiet_moves() {
-        let pos = Position::from_fen(KIWIPETE).unwrap();
+        let mut pos = Position::from_fen(KIWIPETE).unwrap();
         let quiet_1 = find_move(KIWIPETE, "a2a3");
         let quiet_2 = find_move(KIWIPETE, "g2g3");
         let other_quiet = find_move(KIWIPETE, "b2b3");
         let pawn_takes_pawn = find_move(KIWIPETE, "g2h3");
         let killers = [Some(quiet_1), Some(quiet_2)];
 
-        let first = Search::default().get_move_order_value(&pos, quiet_1, killers);
-        let second = Search::default().get_move_order_value(&pos, quiet_2, killers);
-        let other = Search::default().get_move_order_value(&pos, other_quiet, killers);
-        let capture = Search::default().get_move_order_value(&pos, pawn_takes_pawn, killers);
+        let first = Search::default().get_move_order_value(&mut pos, quiet_1, killers, None, None);
+        let second = Search::default().get_move_order_value(&mut pos, quiet_2, killers, None, None);
+        let other =
+            Search::default().get_move_order_value(&mut pos, other_quiet, killers, None, None);
+        let capture =
+            Search::default().get_move_order_value(&mut pos, pawn_takes_pawn, killers, None, None);
 
         assert!(capture > first, "capture {capture}, killer {first}");
         assert!(first > second);
@@ -1484,6 +1545,7 @@ mod tests {
                 ..Default::default()
             },
             &Arc::new(AtomicBool::new(false)),
+            &mut vec![None; 1],
         );
         assert_eq!(score, below_root(&mut pos, 3).1);
     }
@@ -1821,6 +1883,7 @@ mod tests {
                 ..Default::default()
             },
             &no_stop(),
+            &mut Vec::new(),
         );
         let depth_two = by_hand.nodes_counted;
 
