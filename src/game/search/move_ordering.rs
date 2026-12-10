@@ -1,7 +1,9 @@
 use crate::{
     dto::{move_flag::MoveFlag, moves::Move, piece::Piece, square::SquareValue},
     game::{position::Position, search::search::Search},
-    utils::consts::{CAPTURE_SCORE, HISTORY_MAX, KILLER_1_SCORE, KILLER_2_SCORE},
+    utils::consts::{
+        CAPTURE_HISTORY_BIAS, CAPTURE_SCORE, HISTORY_MAX, KILLER_1_SCORE, KILLER_2_SCORE,
+    },
 };
 
 impl Search {
@@ -30,10 +32,72 @@ impl Search {
             - pos
                 .piece_at(SquareValue::new(m1.get_from_sq()).value)
                 .get_value()
+                .min(10)
             + promotion_bonus
     }
 
-    pub(super) fn store_history(
+    fn history_bonus(depth: usize) -> i32 {
+        ((depth * depth) as i32).min(HISTORY_MAX)
+    }
+
+    fn apply_gravity(entry: &mut i32, bonus: i32) {
+        *entry += bonus - *entry * bonus.abs() / HISTORY_MAX;
+    }
+
+    fn quiet_index(pos: &Position, mv: Move) -> (usize, usize, usize) {
+        (
+            pos.turn as usize,
+            mv.get_from_sq() as usize,
+            mv.get_to_sq() as usize,
+        )
+    }
+
+    fn capture_index(pos: &Position, mv: Move) -> (usize, usize, usize) {
+        let moved_piece = pos.piece_at(mv.get_from_sq().get_square().value).to_index();
+        let captured_piece = if mv.get_flag().unwrap() == MoveFlag::EnPassantCapture {
+            Piece::BlackPawn.to_index()
+        } else {
+            pos.piece_at(mv.get_to_sq().get_square().value).to_index()
+        } % 6;
+        (
+            moved_piece as usize,
+            mv.get_to_sq() as usize,
+            captured_piece as usize,
+        )
+    }
+
+    pub(super) fn quiet_history(&self, pos: &Position, mv: Move) -> i32 {
+        let (side, from, to) = Self::quiet_index(pos, mv);
+        self.quiet_move_history[side][from][to]
+    }
+
+    fn capture_history_score(&self, pos: &Position, mv: Move) -> i32 {
+        let (piece, to, captured) = Self::capture_index(pos, mv);
+        self.capture_history[piece][to][captured]
+    }
+
+    pub(super) fn store_capture_move_history(
+        &mut self,
+        pos: &Position,
+        mv: Move,
+        depth: usize,
+        move_history: &[Move],
+    ) {
+        let cutoff_is_capture = mv.get_flag().unwrap().is_capture();
+        let bonus = Self::history_bonus(depth);
+
+        for m in move_history {
+            let (piece, to, captured) = Self::capture_index(pos, *m);
+            let bonus = if cutoff_is_capture && mv == *m {
+                bonus
+            } else {
+                -bonus
+            };
+            Self::apply_gravity(&mut self.capture_history[piece][to][captured], bonus);
+        }
+    }
+
+    pub(super) fn store_quiet_move_history(
         &mut self,
         pos: &Position,
         mv: Move,
@@ -44,19 +108,12 @@ impl Search {
         if flag.is_capture() || flag.is_promotion() {
             return; // only quiet moves: captures are ordered by MVV-LVA
         }
-        let bonus = ((depth * depth) as i32).min(HISTORY_MAX);
-        let entry = &mut self.history[pos.turn as usize][mv.get_from_sq() as usize]
-            [mv.get_to_sq() as usize];
-        *entry += bonus - *entry * bonus.abs() / HISTORY_MAX;
+        let bonus = Self::history_bonus(depth);
 
         for m in move_history {
-            if mv == *m {
-                continue;
-            }
-            let to = m.get_to_sq().get_square().value;
-            let from = m.get_from_sq().get_square().value;
-            let entry = &mut self.history[pos.turn as usize][from as usize][to as usize];
-            *entry += -bonus - *entry * bonus.abs() / HISTORY_MAX;
+            let (side, from, to) = Self::quiet_index(pos, *m);
+            let bonus = if mv == *m { bonus } else { -bonus };
+            Self::apply_gravity(&mut self.quiet_move_history[side][from][to], bonus);
         }
     }
 
@@ -87,9 +144,14 @@ impl Search {
         } else if killers[1] == Some(mv) {
             KILLER_2_SCORE
         } else if flag.is_capture() || flag.is_promotion() {
-            CAPTURE_SCORE + Self::get_mvv_lva_value(pos, mv)
+            let history = if flag.is_capture() {
+                self.capture_history_score(pos, mv)
+            } else {
+                0
+            };
+            CAPTURE_SCORE + Self::get_mvv_lva_value(pos, mv) * CAPTURE_HISTORY_BIAS + history
         } else {
-            self.history[pos.turn as usize][mv.get_from_sq() as usize][mv.get_to_sq() as usize]
+            self.quiet_history(pos, mv)
         }
     }
 }

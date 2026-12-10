@@ -16,10 +16,10 @@ use crate::{
         },
         transposition_cache_entry::{AlphaBetaBound, TranspositionCacheEntry},
     },
-    game::{evaluation::evaluate::Evaluate, position::Position},
+    game::{evaluation::evaluate::Evaluate, position::Position, search::lmr::LMR},
     utils::consts::{
         ASPIRATION_DELTA, ASPIRATION_MIN_DEPTH, INF_MATE_VALUE, LMR_MIN_DEPTH, LMR_MIN_MOVES,
-        LMR_REDUCTION, MATE_VALUE, MAX_PLY, NODES_CHECK_MASK, ONE_YEAR, TRANSPOSITION_CACHE_SIZE,
+        MATE_VALUE, MAX_PLY, NODES_CHECK_MASK, ONE_YEAR, TRANSPOSITION_CACHE_SIZE,
     },
 };
 
@@ -34,7 +34,8 @@ pub struct Search {
     pub hard_deadline: Instant,
     pub stopped: bool,
     pub can_stop: bool,
-    pub history: [[[i32; 64]; 64]; 2],
+    pub quiet_move_history: [[[i32; 64]; 64]; 2],
+    pub capture_history: [[[i32; 6]; 64]; 12], // [moved_piece][to_square][piece type]
     #[cfg(test)]
     pub selective: bool,
 }
@@ -50,7 +51,8 @@ impl Default for Search {
             hard_deadline: Instant::now() + ONE_YEAR,
             stopped: false,
             can_stop: false,
-            history: [[[0; 64]; 64]; 2],
+            quiet_move_history: [[[0; 64]; 64]; 2],
+            capture_history: [[[0; 6]; 64]; 12],
             #[cfg(test)]
             selective: true,
         }
@@ -206,12 +208,15 @@ impl Search {
         };
 
         let mut quiet_moves_history: MoveList = MoveList::default();
+        let mut capture_history: MoveList = MoveList::default();
 
         let in_check = pos.in_check();
         for (i, mv) in moves.into_iter().enumerate() {
             let flag = mv.get_flag().unwrap();
             let is_quiet = !flag.is_capture() && !flag.is_promotion();
+            let is_capture = flag.is_capture();
             let is_killer = killers.contains(&Some(mv));
+            let h = self.quiet_history(pos, mv);
 
             if i > 0
                 && self.selective()
@@ -255,6 +260,9 @@ impl Search {
             if is_quiet {
                 quiet_moves_history.push(mv);
             }
+            if is_capture {
+                capture_history.push(mv);
+            }
 
             let new_eval = if i == 0 {
                 -self
@@ -286,7 +294,11 @@ impl Search {
                     score = -self
                         .search_negamax(
                             pos,
-                            child(current_depth + 1 + LMR_REDUCTION, -alpha - 1, -alpha),
+                            child(
+                                current_depth + 1 + LMR::lmr(h, depth - current_depth, i),
+                                -alpha - 1,
+                                -alpha,
+                            ),
                             stop,
                         )
                         .1;
@@ -315,7 +327,8 @@ impl Search {
                 best_move = Some(mv);
             }
             if alpha >= beta {
-                self.store_history(pos, mv, depth - current_depth, &quiet_moves_history);
+                self.store_quiet_move_history(pos, mv, depth - current_depth, &quiet_moves_history);
+                self.store_capture_move_history(pos, mv, depth - current_depth, &capture_history);
                 self.store_killer(mv, ply);
                 break;
             }
@@ -479,7 +492,7 @@ impl Search {
     }
 
     fn reset(&mut self) {
-        self.history
+        self.quiet_move_history
             .iter_mut()
             .flatten()
             .flatten()

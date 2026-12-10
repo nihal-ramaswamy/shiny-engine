@@ -30,3 +30,4 @@ pub const ASPIRATION_DELTA: i32 = 25;
 pub const ASPIRATION_MIN_DEPTH: usize = 4;
 pub const LMP_DEPTH: usize = 3;
 pub const LMP_BASE: usize = 3;
+pub const CAPTURE_HISTORY_BIAS: i32 = 40_000;
