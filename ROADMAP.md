@@ -11,11 +11,11 @@
 - [x] Late move pruning
 - [x] History malus / gravity
 - [x] Use history in LMR (with log-based LMR table)
-- [ ] Capture history and continuation history
-- [ ] SEE in main-search move ordering
+- [x] Capture history and continuation history
+- [x] SEE in main-search move ordering
 - [ ] Decide on quiet checks in quiescence
 - [ ] Tune margins and constants
-- [ ] Two-fold repetition inside the search
+- [x] Two-fold repetition inside the search
 - [ ] PV table
 - [ ] Transposition table replacement policy
 - [ ] Later: correction history, singular extensions
