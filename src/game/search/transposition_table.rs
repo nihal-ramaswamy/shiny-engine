@@ -1,13 +1,9 @@
 use crate::{
     game::search::search::Search,
-    utils::consts::{MATE_VALUE, MAX_PLY, TRANSPOSITION_CACHE_SIZE},
+    utils::consts::{MATE_VALUE, MAX_PLY},
 };
 
 impl Search {
-    pub(super) fn get_table_index(hash: u64) -> usize {
-        (hash as usize & (TRANSPOSITION_CACHE_SIZE - 1)) as usize
-    }
-
     pub(super) fn score_to_tt(&self, score: i32, ply: i32) -> i32 {
         if score > (MATE_VALUE - MAX_PLY) {
             return score + ply; // we're mating: remove the plies above this position

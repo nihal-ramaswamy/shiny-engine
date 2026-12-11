@@ -11,7 +11,7 @@ impl Search {
         if depth == 0 {
             return;
         }
-        let entry = self.transposition_table[Self::get_table_index(pos.hash)];
+        let entry = self.transposition_table.tt_probe(pos.hash);
         if entry.key != pos.hash {
             return;
         }

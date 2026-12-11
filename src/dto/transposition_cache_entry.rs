@@ -26,6 +26,7 @@ pub struct TranspositionCacheEntry {
     pub best_move: Option<Move>,
     pub score: i32,
     pub depth: u8,
+    pub age: u8,
     pub bound: AlphaBetaBound,
 }
 
@@ -43,6 +44,7 @@ impl TranspositionCacheEntry {
             score,
             depth,
             bound,
+            age: 0,
         }
     }
 

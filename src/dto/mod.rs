@@ -13,6 +13,7 @@ pub mod rank;
 pub mod search_params;
 pub mod square;
 pub mod transposition_cache_entry;
+pub mod transposition_table;
 pub mod uci_flags;
 pub mod undo_move;
 pub mod zobrist;

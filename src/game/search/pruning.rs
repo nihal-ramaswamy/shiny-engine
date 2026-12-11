@@ -230,20 +230,20 @@ impl Search {
         }
 
         if result >= original_beta {
-            let index = Self::get_table_index(pos.hash);
-            let old = self.transposition_table[index];
+            let old = self.transposition_table.tt_probe(pos.hash);
             let best_move = if old.key == pos.hash {
                 old.best_move
             } else {
                 None
             };
-            self.transposition_table[index] = TranspositionCacheEntry::new(
-                pos.hash,
-                best_move,
-                self.score_to_tt(original_beta, original_ply),
-                remaining_depth as u8,
-                AlphaBetaBound::Lower, // proven: score ≥ beta, nothing more
-            );
+            self.transposition_table
+                .tt_store(&mut TranspositionCacheEntry::new(
+                    pos.hash,
+                    best_move,
+                    self.score_to_tt(original_beta, original_ply),
+                    remaining_depth as u8,
+                    AlphaBetaBound::Lower, // proven: score ≥ beta, nothing more
+                ));
             return Some(original_beta);
         }
 
@@ -406,7 +406,7 @@ mod tests {
             &mut vec![None],
         );
         assert_eq!(result, Some(0));
-        let entry = search.transposition_table[Search::get_table_index(pos.hash)];
+        let entry = search.transposition_table.tt_probe(pos.hash);
         assert_eq!(entry.key, pos.hash);
         assert_eq!(entry.bound, AlphaBetaBound::Lower);
         assert_eq!(entry.depth as usize, R + 2);
@@ -430,7 +430,7 @@ mod tests {
         );
         assert!(search.stopped);
         assert_eq!(result, None);
-        let entry = search.transposition_table[Search::get_table_index(pos.hash)];
+        let entry = search.transposition_table.tt_probe(pos.hash);
         assert_ne!(entry.key, pos.hash, "nothing may be stored after a stop");
     }
 

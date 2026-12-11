@@ -5,7 +5,7 @@ use std::{
 };
 
 use crate::{
-    dto::{go_params::SearchLimits, transposition_cache_entry::TranspositionCacheEntry},
+    dto::go_params::SearchLimits,
     game::{position::Position, search::search::Search},
     utils::consts::{MAX_PLY, ONE_YEAR},
 };
@@ -361,8 +361,7 @@ impl Search {
                 Err(e) => panic!("Invalid fen in benchmark: {e} {fen}"),
             };
 
-            self.transposition_table
-                .fill(TranspositionCacheEntry::default());
+            self.transposition_table.clear();
 
             let _ = self.search(&mut position, &limits, &dummy_stop, true);
 
