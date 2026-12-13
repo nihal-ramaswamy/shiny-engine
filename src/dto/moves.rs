@@ -72,6 +72,18 @@ impl Move {
     }
 }
 
+impl From<Move> for u16 {
+    fn from(mv: Move) -> u16 {
+        mv.0
+    }
+}
+
+impl From<u16> for Move {
+    fn from(raw: u16) -> Move {
+        Move(raw)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::dto::{move_flag::MoveFlag, square::Square};

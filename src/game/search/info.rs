@@ -12,14 +12,15 @@ impl Search {
             return;
         }
         let entry = self.transposition_table.tt_probe(pos.hash);
-        if entry.key != pos.hash {
+        if entry.key() != pos.hash {
             return;
         }
 
-        let best_move_option = entry.best_move;
-        if let Some(best_move) = best_move_option
-            && pos.get_legal_moves().contains(&best_move)
-        {
+        let Some(best_move) = entry.best_move() else {
+            return;
+        };
+
+        if pos.get_legal_moves().contains(&best_move) {
             let undo_move = pos.make_move(best_move, false);
             move_list.push(best_move);
             self.pv_dfs(depth - 1, pos, move_list);

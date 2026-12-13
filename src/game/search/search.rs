@@ -149,13 +149,13 @@ impl Search {
         self.nodes_counted += 1;
         let entry = self.transposition_table.tt_probe(pos.hash);
 
-        if entry.depth >= (depth - current_depth) as u8
-            && AlphaBetaBound::get_bound(self.score_from_tt(entry.score, ply), alpha, beta)
-                == entry.bound
-            && entry.key == pos.hash
+        if entry.depth() >= (depth - current_depth) as u8
+            && AlphaBetaBound::get_bound(self.score_from_tt(entry.score(), ply), alpha, beta)
+                == entry.bound()
+            && entry.key() == pos.hash
             && ply > 0
         {
-            return (entry.best_move, self.score_from_tt(entry.score, ply));
+            return (entry.best_move(), self.score_from_tt(entry.score(), ply));
         }
 
         let res = if self.selective() && beta - alpha == 1 {
@@ -201,20 +201,20 @@ impl Search {
             };
         }
 
-        if entry.key == pos.hash
-            && let Some(current_best_move) = entry.best_move
+        if entry.key() == pos.hash
+            && let current_best_move = entry.unpack().0
         {
             let index = moves
                 .as_mut_slice()
                 .iter()
-                .position(|f| *f == current_best_move);
+                .position(|f| *f == current_best_move.into());
             match index {
                 None => {}
                 Some(i) => moves.moves.swap(0, i),
             }
         }
 
-        let mut best_move: Option<Move> = None;
+        let mut best_move: Move = Move::default();
 
         let original_alpha = alpha;
 
@@ -356,7 +356,7 @@ impl Search {
             }
             if alpha < new_eval {
                 alpha = new_eval;
-                best_move = Some(mv);
+                best_move = mv;
             }
             if alpha >= beta {
                 self.store_quiet_move_history(
@@ -392,6 +392,11 @@ impl Search {
                 ));
         }
 
+        let best_move = if best_move == Move::default() {
+            None
+        } else {
+            Some(best_move)
+        };
         (best_move, alpha)
     }
 
@@ -410,12 +415,13 @@ impl Search {
             }
         }
         let entry = self.transposition_table.tt_probe(pos.hash);
-        if AlphaBetaBound::get_bound(self.score_from_tt(entry.score, ply), alpha, beta)
-            == entry.bound
-            && entry.key == pos.hash
+        let data = entry.unpack();
+        if AlphaBetaBound::get_bound(self.score_from_tt(data.1, ply), alpha, beta)
+            == AlphaBetaBound::from_index(data.3)
+            && entry.key() == pos.hash
             && ply > 0
         {
-            return self.score_from_tt(entry.score, ply);
+            return self.score_from_tt(data.1, ply);
         }
 
         self.nodes_counted += 1;
@@ -463,7 +469,7 @@ impl Search {
             captures.retain(|f| Self::static_evaluation_exchange(f, pos, 0));
         }
 
-        let mut best_move: Option<Move> = None;
+        let mut best_move: Move = Move::default();
 
         for capture in captures {
             let undo_move = pos.make_move(capture, false);
@@ -488,11 +494,12 @@ impl Search {
 
             if score >= beta {
                 let entry = self.transposition_table.tt_probe(pos.hash);
-                if entry.depth == 0 || entry.key != pos.hash {
+                let data = entry.unpack();
+                if data.2 == 0 || entry.key() != pos.hash {
                     self.transposition_table
                         .tt_store(&mut TranspositionCacheEntry::new(
                             pos.hash,
-                            Some(capture),
+                            capture,
                             self.score_to_tt(score, ply),
                             0,
                             AlphaBetaBound::Lower,
@@ -503,11 +510,12 @@ impl Search {
             best_score = max(best_score, score);
             if alpha < score {
                 alpha = score;
-                best_move = Some(capture);
+                best_move = capture;
             }
         }
         let entry = self.transposition_table.tt_probe(pos.hash);
-        if entry.depth == 0 || entry.key != pos.hash {
+        let data = entry.unpack();
+        if data.2 == 0 || entry.key() != pos.hash {
             let bound = if alpha >= beta {
                 AlphaBetaBound::Lower // beta cutoff: true score ≥ alpha
             } else if alpha <= original_alpha {
@@ -1092,11 +1100,11 @@ mod tests {
         let mut pos = Position::from_fen(START).unwrap();
         let (mv, score) = search_to_depth(&mut search, &mut pos, 3);
         let entry = *slot(&mut search, &pos);
-        assert_eq!(entry.key, pos.hash);
-        assert_eq!(entry.depth, 3);
-        assert_eq!(entry.best_move, mv);
-        assert_eq!(entry.score, score);
-        assert_eq!(entry.bound, AlphaBetaBound::Exact);
+        assert_eq!(entry.key(), pos.hash);
+        assert_eq!(entry.depth(), 3);
+        assert_eq!(entry.best_move(), mv);
+        assert_eq!(entry.score(), score);
+        assert_eq!(entry.bound(), AlphaBetaBound::Exact);
     }
 
     #[test]
@@ -1104,8 +1112,13 @@ mod tests {
         // plant a deep, exact entry with an impossible score: the search must return it
         let mut pos = Position::from_fen(KIWIPETE).unwrap();
         let mut search = Search::default();
-        *slot(&mut search, &pos) =
-            TranspositionCacheEntry::new(pos.hash, None, 12345, 50, AlphaBetaBound::Exact);
+        *slot(&mut search, &pos) = TranspositionCacheEntry::new(
+            pos.hash,
+            Move::default(),
+            12345,
+            50,
+            AlphaBetaBound::Exact,
+        );
         let (_, score) = search.search_negamax(
             &mut pos,
             SearchParams {
@@ -1127,8 +1140,13 @@ mod tests {
         // same slot, different key: must not be used
         let mut pos = Position::from_fen(KIWIPETE).unwrap();
         let mut search = Search::default();
-        *slot(&mut search, &pos) =
-            TranspositionCacheEntry::new(pos.hash ^ 1, None, 12345, 50, AlphaBetaBound::Exact);
+        *slot(&mut search, &pos) = TranspositionCacheEntry::new(
+            pos.hash ^ 1,
+            Move::default(),
+            12345,
+            50,
+            AlphaBetaBound::Exact,
+        );
         let (_, score) = search.search_negamax(
             &mut pos,
             SearchParams {
@@ -1151,8 +1169,13 @@ mod tests {
         // 2 plies are needed below this position, the entry only has 1
         let mut pos = Position::from_fen(KIWIPETE).unwrap();
         let mut search = Search::default();
-        *slot(&mut search, &pos) =
-            TranspositionCacheEntry::new(pos.hash, None, 12345, 1, AlphaBetaBound::Exact);
+        *slot(&mut search, &pos) = TranspositionCacheEntry::new(
+            pos.hash,
+            Move::default(),
+            12345,
+            1,
+            AlphaBetaBound::Exact,
+        );
         let (_, score) = search.search_negamax(
             &mut pos,
             SearchParams {
@@ -1181,7 +1204,7 @@ mod tests {
         ] {
             let mut search = Search::default();
             *slot(&mut search, &pos) =
-                TranspositionCacheEntry::new(pos.hash, None, score, 50, bound);
+                TranspositionCacheEntry::new(pos.hash, Move::default(), score, 50, bound);
             let (_, got) = search.search_negamax(
                 &mut pos,
                 SearchParams {
@@ -1209,8 +1232,13 @@ mod tests {
         // the root always has to produce a move
         let mut pos = Position::from_fen(START).unwrap();
         let mut search = Search::default();
-        *slot(&mut search, &pos) =
-            TranspositionCacheEntry::new(pos.hash, None, 12345, 50, AlphaBetaBound::Exact);
+        *slot(&mut search, &pos) = TranspositionCacheEntry::new(
+            pos.hash,
+            Move::default(),
+            12345,
+            50,
+            AlphaBetaBound::Exact,
+        );
         let (mv, score) = search_to_depth(&mut search, &mut pos, 2);
         assert!(mv.is_some());
         assert_ne!(score, 12345);
@@ -1231,7 +1259,7 @@ mod tests {
         let fen_before = pos.to_fen();
         let mut search = Search::default();
         *slot(&mut search, &pos) =
-            TranspositionCacheEntry::new(pos.hash, Some(foreign), 0, 0, AlphaBetaBound::Exact);
+            TranspositionCacheEntry::new(pos.hash, foreign, 0, 0, AlphaBetaBound::Exact);
 
         let (mv, score) = search.search_negamax(
             &mut pos,
@@ -1286,8 +1314,8 @@ mod tests {
             &mut vec![None; 1],
         );
         let entry = *slot(&mut search, &pos);
-        assert_eq!(entry.bound, AlphaBetaBound::Upper);
-        assert!(got <= real + 100 && entry.score <= real + 100);
+        assert_eq!(entry.bound(), AlphaBetaBound::Upper);
+        assert!(got <= real + 100 && entry.score() <= real + 100);
 
         // window entirely below the real score: a move reaches beta (fail high)
         let mut search = Search::default();
@@ -1305,10 +1333,10 @@ mod tests {
             &mut vec![None; 1],
         );
         let entry = *slot(&mut search, &pos);
-        assert_eq!(entry.bound, AlphaBetaBound::Lower);
-        assert!(got >= real - 100 && entry.score >= real - 100);
+        assert_eq!(entry.bound(), AlphaBetaBound::Lower);
+        assert!(got >= real - 100 && entry.score() >= real - 100);
         assert!(
-            entry.best_move.is_some(),
+            entry.best_move().is_some(),
             "the move that caused the cutoff is stored"
         );
 
@@ -1328,8 +1356,8 @@ mod tests {
             &mut vec![None; 1],
         );
         let entry = *slot(&mut search, &pos);
-        assert_eq!(entry.bound, AlphaBetaBound::Exact);
-        assert_eq!((got, entry.score), (real, real));
+        assert_eq!(entry.bound(), AlphaBetaBound::Exact);
+        assert_eq!((got, entry.score()), (real, real));
     }
 
     // ---------- mate scores in the table ----------
@@ -1363,7 +1391,7 @@ mod tests {
         let mut pos = Position::from_fen(MATE_IN_ONE).unwrap();
         let mut search = Search::default();
         assert_eq!(at_ply(&mut search, &mut pos, 3, 1), MATE_VALUE - 4);
-        assert_eq!(slot(&mut search, &pos).score, MATE_VALUE - 1);
+        assert_eq!(slot(&mut search, &pos).score(), MATE_VALUE - 1);
     }
 
     #[test]
@@ -1394,8 +1422,13 @@ mod tests {
             (150, 3, 150),                       // normal scores are not touched
         ] {
             let mut search = Search::default();
-            *slot(&mut search, &pos) =
-                TranspositionCacheEntry::new(pos.hash, None, stored, 50, AlphaBetaBound::Exact);
+            *slot(&mut search, &pos) = TranspositionCacheEntry::new(
+                pos.hash,
+                Move::default(),
+                stored,
+                50,
+                AlphaBetaBound::Exact,
+            );
             assert_eq!(
                 at_ply(&mut search, &mut pos, ply, 2),
                 expected,
@@ -1411,8 +1444,13 @@ mod tests {
         // bound does not decide the window and the position must be searched
         let mut pos = Position::from_fen(KIWIPETE).unwrap();
         let mut search = Search::default();
-        *slot(&mut search, &pos) =
-            TranspositionCacheEntry::new(pos.hash, None, MATE_VALUE - 1, 50, AlphaBetaBound::Lower);
+        *slot(&mut search, &pos) = TranspositionCacheEntry::new(
+            pos.hash,
+            Move::default(),
+            MATE_VALUE - 1,
+            50,
+            AlphaBetaBound::Lower,
+        );
         let (_, got) = search.search_negamax(
             &mut pos,
             SearchParams {
@@ -2016,7 +2054,7 @@ mod tests {
         let mut search = Search::default();
         let mut pos = Position::from_fen(START).unwrap();
         *slot(&mut search, &pos) =
-            TranspositionCacheEntry::new(pos.hash, Some(foreign), 0, 5, AlphaBetaBound::Exact);
+            TranspositionCacheEntry::new(pos.hash, foreign, 0, 5, AlphaBetaBound::Exact);
         let line = search.get_info(1, 0, Instant::now(), &mut pos);
         assert!(line.ends_with(" pv "), "{line}");
         assert_eq!(pos.to_fen(), Position::from_fen(START).unwrap().to_fen());
