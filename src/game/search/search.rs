@@ -555,6 +555,8 @@ impl Search {
 
         self.root_index = pos.history.len() - 1;
 
+        self.root_index = pos.history.len() - 1;
+
         let mut result: (Option<Move>, i32) = (None, 0);
         self.nodes_limit = limits.nodes.unwrap_or(u64::MAX);
         if let Some(hard_deadline) = limits.hard_deadline {
