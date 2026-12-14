@@ -1,10 +1,12 @@
+use std::sync::atomic::{AtomicU8, Ordering};
+
 use crate::{
-    dto::transposition_cache_entry::TranspositionCacheEntry,
+    dto::transposition_cache_entry::{TranspositionCacheEntry, TranspositionCacheEntryReadOnly},
     utils::consts::{TRANSPOSITION_CACHE_SIZE, TT_AGE_WEIGHT},
 };
 
 #[repr(align(64))]
-#[derive(Clone, Copy, Default, Debug)]
+#[derive(Default, Debug)]
 pub struct Bucket {
     pub entries: [TranspositionCacheEntry; 4],
 }
@@ -12,83 +14,96 @@ pub struct Bucket {
 #[derive(Debug)]
 pub struct TranspositionTable {
     pub table: Vec<Bucket>,
-    pub age: u8,
+    pub age: AtomicU8,
 }
 
 impl Default for TranspositionTable {
     fn default() -> Self {
         Self {
-            age: 0,
-            table: vec![Bucket::default(); TRANSPOSITION_CACHE_SIZE],
+            age: AtomicU8::new(0),
+            table: (0..TRANSPOSITION_CACHE_SIZE)
+                .map(|_| Bucket::default())
+                .collect(),
         }
     }
 }
 
 impl TranspositionTable {
-    pub fn new_search(&mut self) {
-        self.age = self.age.wrapping_add(1);
+    pub fn with_size_mb(mb: usize) -> Self {
+        let buckets = (mb * 1024 * 1024 / size_of::<Bucket>()).max(1);
+        let buckets = 1 << buckets.ilog2();
+        Self {
+            age: AtomicU8::new(0),
+            table: (0..buckets).map(|_| Bucket::default()).collect(),
+        }
+    }
+    pub fn new_search(&self) {
+        let age = self.age.load(Ordering::Relaxed);
+        self.age.store(age.wrapping_add(1), Ordering::Relaxed);
     }
 
-    pub fn clear(&mut self) {
-        self.age = 0;
-        self.table.fill(Bucket::default());
-    }
-
-    fn get_index(hash: usize) -> usize {
-        (hash & (TRANSPOSITION_CACHE_SIZE - 1)) as usize
-    }
-    pub fn tt_probe(&self, hash: u64) -> TranspositionCacheEntry {
-        let index = Self::get_index(hash as usize);
-        let entry = self.table[index];
-        for i in entry.entries {
-            if i.key() == hash {
-                return i;
+    pub fn clear(&self) {
+        self.age.store(0, Ordering::Relaxed);
+        for bucket in &self.table {
+            for slot in &bucket.entries {
+                slot.store(TranspositionCacheEntryReadOnly::default());
             }
         }
+    }
 
-        TranspositionCacheEntry::default()
+    fn get_index(&self, hash: usize) -> usize {
+        hash & (self.table.len() - 1)
+    }
+
+    pub fn tt_probe(&self, hash: u64) -> TranspositionCacheEntryReadOnly {
+        let index = self.get_index(hash as usize);
+        for slot in &self.table[index].entries {
+            let e = TranspositionCacheEntryReadOnly::from(slot);
+            if e.key() == hash {
+                return e;
+            }
+        }
+        TranspositionCacheEntryReadOnly::default()
     }
 
     #[cfg(test)]
-    pub fn slot_mut(&mut self, hash: u64) -> &mut TranspositionCacheEntry {
-        let bucket = &mut self.table[Self::get_index(hash as usize)];
+    pub fn tt_write(&self, entry: TranspositionCacheEntryReadOnly) {
+        let key = entry.key();
+        let bucket = &self.table[self.get_index(key as usize)];
         let i = bucket
             .entries
             .iter()
-            .position(|e| e.key() == hash)
+            .position(|e| TranspositionCacheEntryReadOnly::from(e).key() == key)
             .unwrap_or(0);
-        &mut bucket.entries[i]
+        bucket.entries[i].store(entry);
     }
 
-    pub fn tt_store(&mut self, entry: &mut TranspositionCacheEntry) {
-        entry.set_age(self.age);
-        let age = self.age;
-        let bucket = &mut self.table[Self::get_index(entry.key() as usize)];
+    pub fn tt_store(&self, entry: &mut TranspositionCacheEntryReadOnly) {
+        let age = self.age.load(Ordering::Relaxed);
+        entry.set_age(age);
+        let key = entry.key();
+        let bucket = &self.table[self.get_index(key as usize)];
+
+        let snaps: [TranspositionCacheEntryReadOnly; 4] =
+            std::array::from_fn(|i| TranspositionCacheEntryReadOnly::from(&bucket.entries[i]));
 
         // a) same position: replace it, unless a quiescence result would overwrite a deeper one
-        if let Some(slot) = bucket.entries.iter_mut().find(|e| e.key() == entry.key()) {
-            let data = entry.unpack();
-            let slot_data = slot.unpack();
-            if data.2 == 0 && slot_data.2 > 0 {
+        if let Some(i) = snaps.iter().position(|s| s.key() == key) {
+            if entry.depth() == 0 && snaps[i].depth() > 0 {
                 return;
             }
-            *slot = *entry;
+            bucket.entries[i].store(*entry);
             return;
         }
 
         // b) otherwise replace the least valuable slot: shallow and old
-        let value = |e: &TranspositionCacheEntry| {
-            if e.key() == 0 {
+        let value = |s: &TranspositionCacheEntryReadOnly| {
+            if s.key() == 0 {
                 return i32::MIN; // empty slot: always first
             }
-            let data = e.unpack();
-            data.2 as i32 - TT_AGE_WEIGHT * (age.wrapping_sub(data.4) & 0b11_1111) as i32
+            s.depth() as i32 - TT_AGE_WEIGHT * (age.wrapping_sub(s.age()) & 0b11_1111) as i32
         };
-        let victim = bucket.entries.iter_mut().min_by_key(|e| value(e)).unwrap();
-        *victim = *entry;
-    }
-
-    pub fn len(&self) -> usize {
-        self.table.len()
+        let i = (0..4).min_by_key(|&i| value(&snaps[i])).unwrap();
+        bucket.entries[i].store(*entry);
     }
 }

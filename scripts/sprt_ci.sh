@@ -10,6 +10,8 @@
 #   CONCURRENCY     games played at the same time  (default: number of cores)
 #   TIME_LIMIT      stop after this long; no verdict by then counts as a fail (default 330m)
 #   OUT_DIR         where games.pgn and fastchess.log go (default sprt-out)
+#   NEW_OPTS        UCI options for new, space separated, e.g. "option.Threads=2" (default none)
+#   BASE_OPTS       UCI options for base, same format (default none)
 set -uo pipefail
 
 NEW=$1
@@ -23,15 +25,19 @@ TC=${TC:-8+0.08}
 CONCURRENCY=${CONCURRENCY:-$(nproc)}
 TIME_LIMIT=${TIME_LIMIT:-330m}
 OUT_DIR=${OUT_DIR:-sprt-out}
+NEW_OPTS=${NEW_OPTS:-}
+BASE_OPTS=${BASE_OPTS:-}
 
 mkdir -p "$OUT_DIR"
 LOG="$OUT_DIR/fastchess.log"
 
-echo "SPRT new vs base, bounds [$ELO0, $ELO1], tc $TC, concurrency $CONCURRENCY, limit $TIME_LIMIT"
+echo "SPRT new [$NEW_OPTS] vs base [$BASE_OPTS], bounds [$ELO0, $ELO1], tc $TC, concurrency $CONCURRENCY, limit $TIME_LIMIT"
 
+# NEW_OPTS/BASE_OPTS are left unquoted on purpose: each option is its own argument
+# shellcheck disable=SC2086
 timeout --signal=INT "$TIME_LIMIT" "$FASTCHESS" \
-    -engine cmd="$NEW" name=new \
-    -engine cmd="$BASE" name=base \
+    -engine cmd="$NEW" name=new $NEW_OPTS \
+    -engine cmd="$BASE" name=base $BASE_OPTS \
     -each tc="$TC" proto=uci \
     -openings file="$BOOK" format=epd order=random \
     -rounds 50000 -repeat -concurrency "$CONCURRENCY" -recover \

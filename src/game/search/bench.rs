@@ -363,7 +363,7 @@ impl Search {
 
             self.transposition_table.clear();
 
-            let _ = self.search(&mut position, &limits, &dummy_stop, true);
+            let _ = self.search(&mut position, &limits, &dummy_stop, false);
 
             let ms = start.elapsed().as_millis();
             let nps = (self.nodes_counted as u128 * 1000) / max(ms, 1);

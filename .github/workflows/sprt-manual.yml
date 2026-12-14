@@ -1,0 +1,153 @@
+name: SPRT (manual)
+
+# A one-off SPRT you start from the Actions tab ("Run workflow"). It never blocks merging.
+# Use it for tests the pull request SPRT can't do, for example the gain from extra threads:
+#
+#   new_ref:   featureLazySMP          base_ref:  (empty = same as new_ref)
+#   new_opts:  option.Threads=2        base_opts: (empty)
+#   concurrency: 1                     elo0/elo1: 0 / 10
+#
+# Runners have 4 vCPUs. Keep concurrency x threads at or below 4, or the threaded side is
+# starved of CPU and looks weaker than it is.
+
+on:
+  workflow_dispatch:
+    inputs:
+      new_ref:
+        description: Branch, tag or commit for the new engine
+        required: true
+      base_ref:
+        description: Branch, tag or commit for the base engine (empty = same as new)
+        required: false
+        default: ""
+      new_opts:
+        description: UCI options for new, space separated (e.g. option.Threads=2 option.Hash=64)
+        required: false
+        default: ""
+      base_opts:
+        description: UCI options for base, space separated
+        required: false
+        default: ""
+      elo0:
+        description: SPRT lower bound
+        required: true
+        default: "0"
+      elo1:
+        description: SPRT upper bound
+        required: true
+        default: "10"
+      concurrency:
+        description: Games played at the same time
+        required: true
+        default: "1"
+      tc:
+        description: Time control
+        required: true
+        default: "8+0.08"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sprt-manual-${{ github.run_id }}
+
+env:
+  CARGO_TERM_COLOR: always
+  FASTCHESS_TAG: v1.8.3-alpha
+  BOOK: UHO_Lichess_4852_v1.epd
+
+jobs:
+  sprt:
+    name: Manual SPRT
+    runs-on: ubuntu-latest
+    timeout-minutes: 355 # GitHub stops jobs at 6 hours
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      # Inputs are passed through env, never pasted into the scripts, so they can't inject commands.
+      - name: Build base and new
+        env:
+          NEW_REF: ${{ inputs.new_ref }}
+          BASE_REF: ${{ inputs.base_ref }}
+          NEW_OPTS: ${{ inputs.new_opts }}
+          BASE_OPTS: ${{ inputs.base_opts }}
+        run: |
+          set -euo pipefail
+          BASE_REF=${BASE_REF:-$NEW_REF}
+          mkdir -p engines
+          binary_name() { sed -n 's/^name *= *"\(.*\)"/\1/p' "$1/Cargo.toml" | head -1; }
+
+          resolve() { git rev-parse --verify --quiet "origin/$1^{commit}" || git rev-parse --verify "$1^{commit}"; }
+          new_sha=$(resolve "$NEW_REF")
+          base_sha=$(resolve "$BASE_REF")
+
+          git worktree add ../new "$new_sha"
+          (cd ../new && cargo build --release)
+          cp "../new/target/release/$(binary_name ../new)" engines/new
+
+          if [ "$base_sha" = "$new_sha" ]; then
+            cp engines/new engines/base
+          else
+            git worktree add ../base "$base_sha"
+            (cd ../base && cargo build --release)
+            cp "../base/target/release/$(binary_name ../base)" engines/base
+          fi
+
+          {
+            echo "### Manual SPRT"
+            echo "new:  $NEW_REF (${new_sha:0:7}) [$NEW_OPTS]"
+            echo "base: $BASE_REF (${base_sha:0:7}) [$BASE_OPTS]"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Cache fastchess
+        id: fastchess-cache
+        uses: actions/cache@v4
+        with:
+          path: fastchess-bin
+          key: fastchess-${{ env.FASTCHESS_TAG }}-${{ runner.os }}
+
+      - name: Build fastchess
+        if: steps.fastchess-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "$FASTCHESS_TAG" https://github.com/Disservin/fastchess.git fastchess-src
+          make -C fastchess-src -j"$(nproc)"
+          mkdir -p fastchess-bin && cp fastchess-src/fastchess fastchess-bin/
+
+      - name: Cache opening book
+        id: book-cache
+        uses: actions/cache@v4
+        with:
+          path: book
+          key: book-${{ env.BOOK }}
+
+      - name: Download opening book
+        if: steps.book-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/official-stockfish/books.git books-src
+          git -C books-src sparse-checkout set --no-cone "/$BOOK.zip"
+          mkdir -p book && unzip -o "books-src/$BOOK.zip" -d book
+
+      - name: Run SPRT
+        env:
+          ELO0: ${{ inputs.elo0 }}
+          ELO1: ${{ inputs.elo1 }}
+          TC: ${{ inputs.tc }}
+          CONCURRENCY: ${{ inputs.concurrency }}
+          NEW_OPTS: ${{ inputs.new_opts }}
+          BASE_OPTS: ${{ inputs.base_opts }}
+          TIME_LIMIT: 330m
+          OUT_DIR: sprt-out
+        run: bash scripts/sprt_ci.sh engines/new engines/base "book/$BOOK" fastchess-bin/fastchess
+
+      - name: Upload games
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sprt-manual-games
+          path: sprt-out/
+          if-no-files-found: ignore

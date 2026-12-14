@@ -1,4 +1,4 @@
-use std::{cmp::max, time::Instant};
+use std::{cmp::max, sync::atomic::Ordering, time::Instant};
 
 use crate::{
     dto::move_list::MoveList,
@@ -29,12 +29,14 @@ impl Search {
     }
 
     pub(super) fn get_info(
-        &self,
+        &mut self,
         depth: u8,
         score: i32,
         start: Instant,
         pos: &mut Position,
     ) -> String {
+        self.flush_nodes();
+
         let (score_type, score_value) = if score > MATE_VALUE - MAX_PLY {
             ("mate", (MATE_VALUE - score + 1) / 2)
         } else if score < -MATE_VALUE + MAX_PLY {
@@ -42,9 +44,9 @@ impl Search {
         } else {
             ("cp", score)
         };
-        let nodes = self.nodes_counted;
+        let nodes = self.shared_nodes.load(Ordering::Relaxed);
         let ms = start.elapsed().as_millis();
-        let nps = (self.nodes_counted as u128 * 1000) / max(ms, 1);
+        let nps = (nodes as u128 * 1000) / max(ms, 1);
 
         // PV capped to depth 10
         let mut move_list: MoveList = MoveList::new();

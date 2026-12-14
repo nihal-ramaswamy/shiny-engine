@@ -11,6 +11,7 @@ pub mod moves;
 pub mod piece;
 pub mod rank;
 pub mod search_params;
+pub mod search_pool;
 pub mod square;
 pub mod transposition_cache_entry;
 pub mod transposition_table;

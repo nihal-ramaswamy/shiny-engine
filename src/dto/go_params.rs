@@ -89,6 +89,16 @@ pub struct SearchLimits {
 }
 
 impl SearchLimits {
+    pub fn infinite(start: Instant) -> SearchLimits {
+        SearchLimits {
+            depth: None,
+            nodes: None,
+            soft_deadline: None,
+            hard_deadline: None,
+            start_time: start,
+        }
+    }
+
     pub fn from_go(params: &GoParams, turn: Color, start: Instant) -> SearchLimits {
         let mut limits = SearchLimits {
             depth: params.depth.map(|d| d as usize),

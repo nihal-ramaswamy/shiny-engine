@@ -12,7 +12,7 @@ use crate::{
         piece::Piece,
         search_params::{NullMovePruningState, SearchParams},
         square::{Square, SquareValue},
-        transposition_cache_entry::{AlphaBetaBound, TranspositionCacheEntry},
+        transposition_cache_entry::{AlphaBetaBound, TranspositionCacheEntryReadOnly},
     },
     game::{evaluation::evaluate::Evaluate, position::Position, search::search::Search},
     utils::consts::{
@@ -237,7 +237,7 @@ impl Search {
                 0
             };
             self.transposition_table
-                .tt_store(&mut TranspositionCacheEntry::new(
+                .tt_store(&mut TranspositionCacheEntryReadOnly::new(
                     pos.hash,
                     best_move.into(),
                     self.score_to_tt(original_beta, original_ply),
