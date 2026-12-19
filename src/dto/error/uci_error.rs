@@ -9,6 +9,8 @@ pub enum UciError {
     InvalidFen(FenError),
     IllegalMove(String),
     InvalidDepth(String),
+    UnknownOption(String),
+    InvalidOptionValue(String, String), // (option name, value)
 }
 
 impl From<FenError> for UciError {
@@ -27,6 +29,10 @@ impl Display for UciError {
             UciError::InvalidFen(e) => write!(f, "invalid fen: {e:?}"),
             UciError::IllegalMove(mv) => write!(f, "illegal move {mv}"),
             UciError::InvalidDepth(depth) => write!(f, "invalid depth {depth}"),
+            UciError::UnknownOption(name) => write!(f, "unknown option {name}"),
+            UciError::InvalidOptionValue(name, value) => {
+                write!(f, "invalid value {value} for option {name}")
+            }
         }
     }
 }

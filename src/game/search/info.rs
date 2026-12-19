@@ -1,4 +1,4 @@
-use std::{cmp::max, time::Instant};
+use std::{cmp::max, sync::atomic::Ordering, time::Instant};
 
 use crate::{
     dto::move_list::MoveList,
@@ -11,15 +11,16 @@ impl Search {
         if depth == 0 {
             return;
         }
-        let entry = self.transposition_table[Self::get_table_index(pos.hash)];
-        if entry.key != pos.hash {
+        let entry = self.transposition_table.tt_probe(pos.hash);
+        if entry.key() != pos.hash {
             return;
         }
 
-        let best_move_option = entry.best_move;
-        if let Some(best_move) = best_move_option
-            && pos.get_legal_moves().contains(&best_move)
-        {
+        let Some(best_move) = entry.best_move() else {
+            return;
+        };
+
+        if pos.get_legal_moves().contains(&best_move) {
             let undo_move = pos.make_move(best_move, false);
             move_list.push(best_move);
             self.pv_dfs(depth - 1, pos, move_list);
@@ -28,12 +29,14 @@ impl Search {
     }
 
     pub(super) fn get_info(
-        &self,
+        &mut self,
         depth: u8,
         score: i32,
         start: Instant,
         pos: &mut Position,
     ) -> String {
+        self.flush_nodes();
+
         let (score_type, score_value) = if score > MATE_VALUE - MAX_PLY {
             ("mate", (MATE_VALUE - score + 1) / 2)
         } else if score < -MATE_VALUE + MAX_PLY {
@@ -41,9 +44,9 @@ impl Search {
         } else {
             ("cp", score)
         };
-        let nodes = self.nodes_counted;
+        let nodes = self.shared_nodes.load(Ordering::Relaxed);
         let ms = start.elapsed().as_millis();
-        let nps = (self.nodes_counted as u128 * 1000) / max(ms, 1);
+        let nps = (nodes as u128 * 1000) / max(ms, 1);
 
         // PV capped to depth 10
         let mut move_list: MoveList = MoveList::new();

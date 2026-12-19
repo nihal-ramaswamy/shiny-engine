@@ -360,6 +360,11 @@ impl Position {
         let mut moves = self.get_pseudo_legal_moves(turn);
 
         moves.retain(|f| {
+            let flag_kind = f.get_flag().unwrap();
+            if !(flag_kind.is_capture() || flag_kind.is_promotion()) {
+                return false;
+            }
+
             let undo_move = self.make_move(f, false);
 
             let own_king_square = Board::get_square_set(if turn == Color::White {

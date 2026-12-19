@@ -12,7 +12,7 @@ use crate::{
         piece::Piece,
         search_params::{NullMovePruningState, SearchParams},
         square::{Square, SquareValue},
-        transposition_cache_entry::{AlphaBetaBound, TranspositionCacheEntry},
+        transposition_cache_entry::{AlphaBetaBound, TranspositionCacheEntryReadOnly},
     },
     game::{evaluation::evaluate::Evaluate, position::Position, search::search::Search},
     utils::consts::{
@@ -230,20 +230,20 @@ impl Search {
         }
 
         if result >= original_beta {
-            let index = Self::get_table_index(pos.hash);
-            let old = self.transposition_table[index];
-            let best_move = if old.key == pos.hash {
-                old.best_move
+            let old = self.transposition_table.tt_probe(pos.hash);
+            let best_move = if old.key() == pos.hash {
+                old.best_move().unwrap_or(Move::default()).into()
             } else {
-                None
+                0
             };
-            self.transposition_table[index] = TranspositionCacheEntry::new(
-                pos.hash,
-                best_move,
-                self.score_to_tt(original_beta, original_ply),
-                remaining_depth as u8,
-                AlphaBetaBound::Lower, // proven: score ≥ beta, nothing more
-            );
+            self.transposition_table
+                .tt_store(&mut TranspositionCacheEntryReadOnly::new(
+                    pos.hash,
+                    best_move.into(),
+                    self.score_to_tt(original_beta, original_ply),
+                    remaining_depth as u8,
+                    AlphaBetaBound::Lower, // proven: score ≥ beta, nothing more
+                ));
             return Some(original_beta);
         }
 
@@ -406,11 +406,11 @@ mod tests {
             &mut vec![None],
         );
         assert_eq!(result, Some(0));
-        let entry = search.transposition_table[Search::get_table_index(pos.hash)];
-        assert_eq!(entry.key, pos.hash);
-        assert_eq!(entry.bound, AlphaBetaBound::Lower);
-        assert_eq!(entry.depth as usize, R + 2);
-        assert_eq!(entry.score, 0);
+        let entry = search.transposition_table.tt_probe(pos.hash);
+        assert_eq!(entry.key(), pos.hash);
+        assert_eq!(entry.bound(), AlphaBetaBound::Lower);
+        assert_eq!(entry.depth() as usize, R + 2);
+        assert_eq!(entry.score(), 0);
     }
 
     #[test]
@@ -430,8 +430,8 @@ mod tests {
         );
         assert!(search.stopped);
         assert_eq!(result, None);
-        let entry = search.transposition_table[Search::get_table_index(pos.hash)];
-        assert_ne!(entry.key, pos.hash, "nothing may be stored after a stop");
+        let entry = search.transposition_table.tt_probe(pos.hash);
+        assert_ne!(entry.key(), pos.hash, "nothing may be stored after a stop");
     }
 
     fn best_move(fen: &str, depth: usize) -> String {

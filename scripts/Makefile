@@ -8,6 +8,7 @@
 #   make sprt               build new, then run SPRT new vs base
 #   make sprt ELO1=10       same, with bounds [0, 10]
 #   make sanity             base vs base: should not pass (checks the setup and time losses)
+#   make sprt NEW_OPTS="option.Threads=2"   per-engine UCI options (also BASE_OPTS), e.g. to test threads
 #
 # Any variable below can be overridden on the command line, e.g. make sprt TC=10+0.1 CONCURRENCY=3
 
@@ -16,6 +17,8 @@ FASTCHESS   ?= $(HOME)/Desktop/fastchess/fastchess
 BOOK        ?= $(SPRT_DIR)/UHO_Lichess_4852_v1.epd
 BASE        ?= HEAD
 NEW         ?=
+NEW_OPTS    ?=
+BASE_OPTS   ?=
 
 TC          ?= 8+0.08
 ROUNDS      ?= 20000
@@ -78,10 +81,10 @@ endif
 sprt: new
 	@test -x $(BASE_BIN) || { echo "no baseline: run 'make base' first"; exit 1; }
 	@test -f $(BOOK) || { echo "opening book not found: $(BOOK)"; exit 1; }
-	@echo "new $$(cat $(SPRT_DIR)/new.commit) vs base $$(cat $(SPRT_DIR)/base.commit 2>/dev/null), bounds [$(ELO0), $(ELO1)], concurrency $(CONCURRENCY)"
+	@echo "new $$(cat $(SPRT_DIR)/new.commit) [$(NEW_OPTS)] vs base $$(cat $(SPRT_DIR)/base.commit 2>/dev/null) [$(BASE_OPTS)], bounds [$(ELO0), $(ELO1)], concurrency $(CONCURRENCY)"
 	$(FASTCHESS) \
-		-engine cmd=$(NEW_BIN) name=new \
-		-engine cmd=$(BASE_BIN) name=base \
+		-engine cmd=$(NEW_BIN) name=new $(NEW_OPTS) \
+		-engine cmd=$(BASE_BIN) name=base $(BASE_OPTS) \
 		$(FASTCHESS_ARGS)
 
 sanity:

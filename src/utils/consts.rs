@@ -32,3 +32,4 @@ pub const LMP_DEPTH: usize = 3;
 pub const LMP_BASE: usize = 3;
 pub const CAPTURE_HISTORY_BIAS: i32 = 40_000;
 pub const BAD_CAPTURE_SCORE: i32 = -10_000_000;
+pub const TT_AGE_WEIGHT: i32 = 8;

@@ -17,7 +17,8 @@
 - [ ] Tune margins and constants
 - [x] Two-fold repetition inside the search
 - [ ] PV table
-- [ ] Transposition table replacement policy
+- [x] Transposition table replacement policy: buckets of 2, aging
+- [ ] Compact 16-byte TT entry (move as `Move`, bound + age in one byte) and 4 entries per bucket
 - [ ] Later: correction history, singular extensions
 
 ## Multithreading

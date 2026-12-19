@@ -10,22 +10,35 @@ use crate::{
     dto::{
         error::uci_error::UciError,
         go_params::{GoParams, SearchLimits},
+        search_pool::SearchPool,
         uci_flags::UciCommand,
     },
-    game::{position::Position, search::search::Search},
+    game::position::Position,
     utils::consts,
 };
 
+pub const THREADS_DEFAULT: usize = 1;
+pub const THREADS_MAX: usize = 64;
+pub const HASH_DEFAULT_MB: usize = 32;
+pub const HASH_MAX_MB: usize = 1024;
+
+/// An option set through `setoption name <name> value <value>`.
+#[derive(Debug, PartialEq, Eq)]
+enum EngineOption {
+    Threads(usize),
+    Hash(usize), // megabytes
+}
+
 pub struct Uci {
-    join_handle: Option<JoinHandle<Search>>,
-    search: Option<Search>,
+    join_handle: Option<JoinHandle<SearchPool>>,
+    search: Option<SearchPool>,
 }
 
 impl Default for Uci {
     fn default() -> Self {
         Uci {
             join_handle: None,
-            search: Some(Search::default()),
+            search: Some(SearchPool::default()),
         }
     }
 }
@@ -67,7 +80,7 @@ impl Uci {
             match uci_code {
                 UciCommand::UciNewGame => {
                     self.join_handle_fn(&stop);
-                    self.search = Some(Search::default());
+                    self.search.as_mut().unwrap().clear();
                 }
                 UciCommand::Quit => {
                     self.join_handle_fn(&stop);
@@ -76,11 +89,27 @@ impl Uci {
                 UciCommand::Stop => {
                     self.join_handle_fn(&stop);
                 }
-                UciCommand::Uci => println!(
-                    "id name {}\nid author {}\nuciok",
-                    consts::NAME,
-                    consts::AUTHOR
-                ),
+                UciCommand::Uci => {
+                    println!("id name {}\nid author {}", consts::NAME, consts::AUTHOR);
+                    println!(
+                        "option name Threads type spin default {THREADS_DEFAULT} min 1 max {THREADS_MAX}"
+                    );
+                    println!(
+                        "option name Hash type spin default {HASH_DEFAULT_MB} min 1 max {HASH_MAX_MB}"
+                    );
+                    println!("uciok");
+                }
+                UciCommand::SetOption => match Self::parse_setoption(&mut words) {
+                    Ok(option) => {
+                        self.join_handle_fn(&stop); // never change the pool under a running search
+                        let pool = self.search.as_mut().unwrap();
+                        match option {
+                            EngineOption::Threads(n) => pool.set_threads(n),
+                            EngineOption::Hash(mb) => pool.set_hash(mb),
+                        }
+                    }
+                    Err(err) => println!("info string {err}"),
+                },
                 UciCommand::IsReady => println!("readyok"),
                 UciCommand::Position => match Self::parse_position(&mut words) {
                     Ok(new_position) => position = new_position,
@@ -95,11 +124,11 @@ impl Uci {
                     stop.store(false, std::sync::atomic::Ordering::Relaxed);
                     let mut search = self.search.take().unwrap();
                     let stop = Arc::clone(&stop);
-                    let mut pos = position.clone();
+                    let pos = position.clone();
 
                     self.join_handle = Some(thread::spawn(move || {
-                        let moves = search.search(&mut pos, &limits, &stop, false);
-                        match moves.0 {
+                        let (mv, _) = search.go(&pos, &limits, &stop);
+                        match mv {
                             Some(mv) => println!("bestmove {}", mv.to_uci().unwrap()),
                             None => println!("bestmove 0000"), // no legal moves: checkmate or stalemate
                         }
@@ -114,12 +143,36 @@ impl Uci {
                         .map_err(|_| UciError::InvalidDepth(word.to_string()));
 
                     match res {
-                        Ok(depth) => self.search.as_mut().unwrap().search_benchmark(depth),
+                        Ok(depth) => self.search.as_mut().unwrap().bench(depth),
                         Err(err) => println!("info string {err}"),
                     }
                 }
                 _ => continue,
             }
+        }
+    }
+
+    /// `name <name> value <value>`. The name may span several words; it is matched
+    /// without regard to case.
+    fn parse_setoption(words: &mut SplitWhitespace) -> Result<EngineOption, UciError> {
+        if words.next() != Some("name") {
+            return Err(UciError::UnknownOption(String::new()));
+        }
+        let name = words
+            .by_ref()
+            .take_while(|w| *w != "value")
+            .collect::<Vec<_>>()
+            .join(" ");
+        let value = words.next().unwrap_or("");
+
+        let (max, make): (usize, fn(usize) -> EngineOption) = match name.to_lowercase().as_str() {
+            "threads" => (THREADS_MAX, EngineOption::Threads),
+            "hash" => (HASH_MAX_MB, EngineOption::Hash),
+            _ => return Err(UciError::UnknownOption(name)),
+        };
+        match value.parse::<usize>() {
+            Ok(n) if (1..=max).contains(&n) => Ok(make(n)),
+            _ => Err(UciError::InvalidOptionValue(name, value.to_string())),
         }
     }
 
@@ -160,6 +213,67 @@ impl Uci {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn setoption(command: &str) -> Result<EngineOption, UciError> {
+        Uci::parse_setoption(&mut command.split_whitespace())
+    }
+
+    #[test]
+    fn setoption_threads_and_hash() {
+        assert_eq!(
+            setoption("name Threads value 4"),
+            Ok(EngineOption::Threads(4))
+        );
+        assert_eq!(
+            setoption("name Hash value 256"),
+            Ok(EngineOption::Hash(256))
+        );
+    }
+
+    #[test]
+    fn setoption_name_is_case_insensitive() {
+        assert_eq!(
+            setoption("name threads value 2"),
+            Ok(EngineOption::Threads(2))
+        );
+        assert_eq!(setoption("name HASH value 64"), Ok(EngineOption::Hash(64)));
+    }
+
+    #[test]
+    fn setoption_rejects_bad_values() {
+        for command in [
+            "name Threads value 0",
+            "name Threads value 65",
+            "name Threads value many",
+            "name Threads value",
+            "name Threads",
+            "name Hash value 0",
+            "name Hash value 1025",
+            "name Hash value -5",
+        ] {
+            assert!(
+                matches!(setoption(command), Err(UciError::InvalidOptionValue(..))),
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn setoption_rejects_unknown_names() {
+        assert_eq!(
+            setoption("name Clear Hash"),
+            Err(UciError::UnknownOption("Clear Hash".to_string()))
+        );
+        assert_eq!(
+            setoption("name Ponder value true"),
+            Err(UciError::UnknownOption("Ponder".to_string()))
+        );
+        assert_eq!(
+            setoption("value 4"),
+            Err(UciError::UnknownOption(String::new()))
+        );
+        assert_eq!(setoption(""), Err(UciError::UnknownOption(String::new())));
+    }
 
     fn fen_after(command: &str) -> Option<String> {
         Uci::parse_position(&mut command.split_whitespace())
