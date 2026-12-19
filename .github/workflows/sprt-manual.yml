@@ -7,8 +7,8 @@ name: SPRT (manual)
 #   new_opts:  option.Threads=2        base_opts: (empty)
 #   concurrency: 1                     elo0/elo1: 0 / 10
 #
-# Runners have 4 vCPUs. Keep concurrency x threads at or below 4, or the threaded side is
-# starved of CPU and looks weaker than it is.
+# Runs on the self-hosted runner (label "sprt") on the 12-core PC. Keep concurrency x threads
+# at or below 10, or the threaded side is starved of CPU and looks weaker than it is.
 
 on:
   workflow_dispatch:
@@ -59,8 +59,8 @@ env:
 jobs:
   sprt:
     name: Manual SPRT
-    runs-on: ubuntu-latest
-    timeout-minutes: 355 # GitHub stops jobs at 6 hours
+    runs-on: [self-hosted, linux, sprt]
+    timeout-minutes: 1440 # self-hosted jobs may run up to 5 days; stop after 24 hours
     steps:
       - uses: actions/checkout@v4
         with:
@@ -80,6 +80,9 @@ jobs:
           set -euo pipefail
           BASE_REF=${BASE_REF:-$NEW_REF}
           mkdir -p engines
+          # The self-hosted workspace persists between runs: drop the last run's worktrees.
+          for wt in ../new ../base; do git worktree remove --force "$wt" 2>/dev/null || rm -rf "$wt"; done
+          git worktree prune
           binary_name() { sed -n 's/^name *= *"\(.*\)"/\1/p' "$1/Cargo.toml" | head -1; }
 
           resolve() { git rev-parse --verify --quiet "origin/$1^{commit}" || git rev-parse --verify "$1^{commit}"; }
@@ -109,14 +112,16 @@ jobs:
         uses: actions/cache@v4
         with:
           path: fastchess-bin
-          key: fastchess-${{ env.FASTCHESS_TAG }}-${{ runner.os }}
+          key: fastchess-${{ env.FASTCHESS_TAG }}-${{ runner.os }}-prebuilt
 
-      - name: Build fastchess
+      - name: Download fastchess
         if: steps.fastchess-cache.outputs.cache-hit != 'true'
+        # Prebuilt release binary: the self-hosted PC has no C++ compiler.
         run: |
-          git clone --depth 1 --branch "$FASTCHESS_TAG" https://github.com/Disservin/fastchess.git fastchess-src
-          make -C fastchess-src -j"$(nproc)"
-          mkdir -p fastchess-bin && cp fastchess-src/fastchess fastchess-bin/
+          rm -rf fastchess-src && mkdir -p fastchess-src fastchess-bin
+          curl -fsSL "https://github.com/Disservin/fastchess/releases/download/$FASTCHESS_TAG/fastchess-linux-x86-64.tar" \
+            | tar -x -C fastchess-src
+          cp fastchess-src/fastchess-linux-x86-64/fastchess fastchess-bin/
 
       - name: Cache opening book
         id: book-cache
@@ -140,7 +145,7 @@ jobs:
           CONCURRENCY: ${{ inputs.concurrency }}
           NEW_OPTS: ${{ inputs.new_opts }}
           BASE_OPTS: ${{ inputs.base_opts }}
-          TIME_LIMIT: 330m
+          TIME_LIMIT: 1400m
           OUT_DIR: sprt-out
         run: bash scripts/sprt_ci.sh engines/new engines/base "book/$BOOK" fastchess-bin/fastchess
 
