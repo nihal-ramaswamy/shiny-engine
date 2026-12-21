@@ -13,7 +13,7 @@ use crate::{
         search_pool::SearchPool,
         uci_flags::UciCommand,
     },
-    game::position::Position,
+    game::{evaluation::evaluate::Evaluate, position::Position},
     utils::consts,
 };
 
@@ -98,6 +98,10 @@ impl Uci {
                         "option name Hash type spin default {HASH_DEFAULT_MB} min 1 max {HASH_MAX_MB}"
                     );
                     println!("uciok");
+                }
+                UciCommand::Eval => {
+                    let eval = Evaluate::evaluate_pos(&position);
+                    println!("{}", eval);
                 }
                 UciCommand::SetOption => match Self::parse_setoption(&mut words) {
                     Ok(option) => {

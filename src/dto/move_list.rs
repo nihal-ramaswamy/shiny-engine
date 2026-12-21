@@ -256,7 +256,7 @@ mod tests {
     #[test]
     fn retain_keeps_order() {
         let mut l = list(&[1, 2, 3, 4, 5, 6]);
-        l.retain(|m| from_index(m) % 2 == 0);
+        l.retain(|m| from_index(m).is_multiple_of(2));
         assert_eq!(l.as_slice(), &moves(&[2, 4, 6])[..]);
         l.retain(|_| false);
         assert!(l.is_empty());

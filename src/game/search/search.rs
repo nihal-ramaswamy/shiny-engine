@@ -22,7 +22,7 @@ use crate::{
         transposition_cache_entry::{AlphaBetaBound, TranspositionCacheEntryReadOnly},
         transposition_table::TranspositionTable,
     },
-    game::{evaluation::evaluate::Evaluate, position::Position, search::lmr::LMR},
+    game::{evaluation::evaluate::Evaluate, position::Position, search::lmr::Lmr},
     utils::consts::{
         ASPIRATION_DELTA, ASPIRATION_MIN_DEPTH, INF_MATE_VALUE, LMR_MIN_DEPTH, LMR_MIN_MOVES,
         MATE_VALUE, MAX_PLY, NODES_CHECK_MASK, ONE_YEAR,
@@ -358,7 +358,7 @@ impl Search {
                         .search_negamax(
                             pos,
                             child(
-                                current_depth + 1 + LMR::lmr(h, depth - current_depth, i),
+                                current_depth + 1 + Lmr::lmr(h, depth - current_depth, i),
                                 -alpha - 1,
                                 -alpha,
                             ),
@@ -595,7 +595,6 @@ impl Search {
     ) -> (Option<Move>, i32) {
         self.reset();
 
-        self.root_index = pos.history.len() - 1;
         self.root_index = pos.history.len() - 1;
 
         let mut result: (Option<Move>, i32) = (None, 0);
@@ -863,10 +862,7 @@ mod tests {
             assert_eq!(pos.hash, hash_before, "{fen}: hash changed");
             assert_eq!(pos.history.len(), history_before, "{fen}: history changed");
             let mv = mv.expect("a position with legal moves must return a move");
-            assert!(
-                pos.get_legal_moves().iter().any(|m| *m == mv),
-                "{fen}: illegal move"
-            );
+            assert!(pos.get_legal_moves().contains(&mv), "{fen}: illegal move");
         }
     }
 
@@ -1023,10 +1019,10 @@ mod tests {
             return search.quiesce(
                 pos,
                 SearchParams {
-                    ply: ply,
+                    ply,
                     qply: 0,
-                    alpha: alpha,
-                    beta: beta,
+                    alpha,
+                    beta,
                     ..Default::default()
                 },
                 &Arc::new(AtomicBool::new(false)),
@@ -1424,7 +1420,7 @@ mod tests {
                 SearchParams {
                     depth: ply_u + plies,
                     current_depth: ply_u,
-                    ply: ply,
+                    ply,
                     alpha: -INF_MATE_VALUE,
                     beta: INF_MATE_VALUE,
                     ..Default::default()
@@ -1820,7 +1816,7 @@ mod tests {
         );
         let (mv, _) = search.search(&mut pos, &limits(Some(3), None, None), &no_stop(), false);
         let mv = mv.unwrap();
-        assert!(pos.get_legal_moves().iter().any(|m| *m == mv));
+        assert!(pos.get_legal_moves().contains(&mv));
         assert_eq!(pos.to_fen(), Position::from_fen(KIWIPETE).unwrap().to_fen());
     }
 
@@ -1836,11 +1832,13 @@ mod tests {
             ("deadline passed", 0, u64::MAX, past, no_stop(), true),
             ("stop flag set", 0, u64::MAX, far, flag_set.clone(), true),
         ] {
-            let mut search = Search::default();
-            search.can_stop = true;
-            search.nodes_limit = limit;
-            search.hard_deadline = deadline;
-            search.nodes_counted = nodes;
+            let mut search = Search {
+                can_stop: true,
+                nodes_limit: limit,
+                hard_deadline: deadline,
+                nodes_counted: nodes,
+                ..Default::default()
+            };
             search.set_stopped(&flag);
             assert_eq!(search.stopped, expected, "{label}");
         }
@@ -1848,10 +1846,12 @@ mod tests {
 
     #[test]
     fn set_stopped_does_nothing_during_depth_one() {
-        let mut search = Search::default();
-        search.can_stop = false;
-        search.nodes_limit = 0;
-        search.nodes_counted = 0;
+        let mut search = Search {
+            can_stop: false,
+            nodes_limit: 0,
+            nodes_counted: 0,
+            ..Default::default()
+        };
         search.set_stopped(&Arc::new(AtomicBool::new(true)));
         assert!(!search.stopped);
     }
@@ -2153,7 +2153,7 @@ mod tests {
                 );
                 let mv = mv.unwrap_or_else(|| panic!("{fen}: no move with {} nodes", k * step));
                 assert!(
-                    pos.get_legal_moves().iter().any(|m| *m == mv),
+                    pos.get_legal_moves().contains(&mv),
                     "{fen}: {} is not legal",
                     mv.to_uci().unwrap()
                 );
@@ -2176,7 +2176,7 @@ mod tests {
                 Search::default().search(&mut pos, &limits(None, None, None), &stop, false);
             handle.join().unwrap();
             let mv = mv.unwrap_or_else(|| panic!("no move after {delay_ms} ms"));
-            assert!(pos.get_legal_moves().iter().any(|m| *m == mv));
+            assert!(pos.get_legal_moves().contains(&mv));
             assert_eq!(pos.to_fen(), Position::from_fen(KIWIPETE).unwrap().to_fen());
         }
     }

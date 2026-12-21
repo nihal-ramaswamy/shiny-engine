@@ -354,8 +354,7 @@ impl Search {
 
         let benchmark_len = BENCHMARK_POSITIONS.len();
         let mut nodes_counted = 0;
-        for i in 0..benchmark_len {
-            let fen = BENCHMARK_POSITIONS[i];
+        for (i, &fen) in BENCHMARK_POSITIONS.iter().enumerate() {
             let mut position = match Position::from_fen(fen) {
                 Ok(pos) => pos,
                 Err(e) => panic!("Invalid fen in benchmark: {e} {fen}"),
