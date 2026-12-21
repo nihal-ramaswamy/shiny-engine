@@ -97,7 +97,7 @@ impl Search {
             for p in Self::pieces_in_value_order(side) {
                 let bb = attackers.board & pos.get_board_for_piece(p).board;
                 if bb != 0 {
-                    next = Some((p, bb & bb.wrapping_neg()));
+                    next = Some((p, bb.isolate_lowest_one()));
                     break;
                 }
             }
@@ -114,6 +114,7 @@ impl Search {
         gain[0] >= threshold
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn futility_prune(
         &self,
         eval: i32,
@@ -150,16 +151,16 @@ impl Search {
             && remaining <= RFP_MAX_DEPTH
             && !pos.in_check()
             && beta.abs() < MATE_VALUE - MAX_PLY
+            && eval - (RFP_MARGIN * remaining) as i32 >= beta
         {
-            if eval - (RFP_MARGIN * remaining) as i32 >= beta {
-                return (eval, Some(beta));
-            }
+            return (eval, Some(beta));
         }
-        return (eval, None);
+        (eval, None)
     }
 
     // in_check -> current node was in check
     // gives_check -> current move gives check
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn late_move_pruning(
         &self,
         remaining_depth: usize,
@@ -232,7 +233,7 @@ impl Search {
         if result >= original_beta {
             let old = self.transposition_table.tt_probe(pos.hash);
             let best_move = if old.key() == pos.hash {
-                old.best_move().unwrap_or(Move::default()).into()
+                old.best_move().unwrap_or_default().into()
             } else {
                 0
             };
@@ -247,7 +248,7 @@ impl Search {
             return Some(original_beta);
         }
 
-        return None;
+        None
     }
 }
 

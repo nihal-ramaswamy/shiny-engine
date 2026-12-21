@@ -1,9 +1,11 @@
 pub mod board;
 pub mod castling;
 pub mod color;
+pub mod datapoints;
 pub mod direction;
 pub mod error;
 pub mod file;
+pub mod game_state;
 pub mod go_params;
 pub mod move_flag;
 pub mod move_list;
