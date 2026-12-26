@@ -171,7 +171,7 @@ impl Search {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::AtomicU64;
+    use std::{path::Path, sync::atomic::AtomicU64};
 
     use clap::Parser;
 
@@ -290,6 +290,40 @@ mod tests {
                 .datagen(&mut pos, &args(&[]), &stop, None)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn fifty_move_games_are_discarded() {
+        assert!(play("8/8/8/4k3/8/8/4P3/4K3 w - - 100 80", &[]).is_none());
+    }
+
+    // ---------- tablebases ----------
+
+    #[test]
+    fn tablebase_results_are_from_whites_point_of_view() {
+        // The tables aren't in git, so CI and fresh clones don't have them
+        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/syzygy"));
+        if !dir.exists() {
+            eprintln!("skipped: no syzygy folder");
+            return;
+        }
+        let mut tables = Tablebase::new();
+        tables.add_directory(dir).expect("readable syzygy folder");
+
+        for (fen, expected) in [
+            // A queen up, with either side to move
+            ("4k3/8/8/8/8/8/8/3QK3 w - - 0 1", Some(WHITE_WIN)),
+            ("4k3/8/8/8/8/8/8/3QK3 b - - 0 1", Some(WHITE_WIN)),
+            ("3qk3/8/8/8/8/8/8/4K3 w - - 0 1", Some(BLACK_WIN)),
+            ("3qk3/8/8/8/8/8/8/4K3 b - - 0 1", Some(BLACK_WIN)),
+            // Wrong-coloured bishop: a piece and a pawn up, but drawn
+            ("k7/P4K2/8/8/3B4/8/8/8 b - - 0 1", Some(DRAW)),
+            // Too many pieces for the tables
+            (STARTPOS, None),
+        ] {
+            let pos = Position::from_fen(fen).expect("valid fen");
+            assert_eq!(Search::tablebase_result(&pos, &tables), expected, "{fen}");
+        }
     }
 
     // ---------- adjudication ----------

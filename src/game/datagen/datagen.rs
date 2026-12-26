@@ -34,7 +34,9 @@ impl Datagen {
 
         let tables: Option<Tablebase<Chess>> = args.syzygy.as_ref().map(|dir| {
             let mut t = Tablebase::new();
-            t.add_directory(dir).expect("cannot read syzygy folder");
+            let n = t.add_directory(dir).expect("cannot read syzygy folder");
+            assert!(n > 0, "no Syzygy tables in {}", dir.display());
+            eprintln!("loaded {n} Syzygy tables");
             t
         });
 
