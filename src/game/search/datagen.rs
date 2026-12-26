@@ -1,4 +1,6 @@
 use rand::seq::IndexedRandom;
+use shakmaty::{CastlingMode, Chess, fen::Fen};
+use shakmaty_syzygy::{Tablebase, Wdl};
 
 use std::{
     sync::{
@@ -20,6 +22,30 @@ const DRAW: f32 = 0.5;
 const BLACK_WIN: f32 = 0.0;
 
 impl Search {
+    /// Exact result from White's point of view, or None if the tables can't answer.
+    fn tablebase_result(pos: &Position, tables: &Tablebase<Chess>) -> Option<f32> {
+        if pos.piece_count() > 5 {
+            return None;
+        }
+
+        // Our Position -> FEN -> the crate's position type
+        let fen: Fen = pos.to_fen().parse().ok()?;
+        let chess: Chess = fen.into_position(CastlingMode::Standard).ok()?;
+
+        // The tables answer for the side to move
+        let stm_result = match tables.probe_wdl_after_zeroing(&chess).ok()? {
+            Wdl::Win => 1.0,
+            Wdl::Loss => 0.0,
+            _ => DRAW, // draws, and wins the 50-move rule would spoil
+        };
+
+        // Our labels are from White's point of view
+        Some(match pos.turn {
+            Color::White => stm_result,
+            Color::Black => 1.0 - stm_result,
+        })
+    }
+
     /// Plays one self-play game from `pos` and returns its quiet positions with
     /// White-relative scores, plus the result from White's point of view.
     /// Returns `None` if the game is discarded (bad opening, or `stop` was set).
@@ -28,6 +54,7 @@ impl Search {
         pos: &mut Position,
         args: &DatagenArgs,
         stop: &Arc<AtomicBool>,
+        eg_tables: Option<&Tablebase<Chess>>,
     ) -> Option<(Vec<DataPoints>, f32)> {
         let search_limits = SearchLimits {
             depth: Some(args.depth),
@@ -57,6 +84,11 @@ impl Search {
         while pos.get_game_state() == GameState::ONGOING {
             if stop.load(Ordering::Relaxed) {
                 return None;
+            }
+
+            if let Some(result) = eg_tables.and_then(|t| Self::tablebase_result(pos, t)) {
+                adjudicated = Some(result);
+                break;
             }
 
             let (best, stm_score) = self.search(pos, &search_limits, stop, false);
@@ -105,6 +137,11 @@ impl Search {
             if adjudicated.is_some() {
                 break;
             }
+        }
+
+        // 6+ pieces and no progress: we can't tell a real draw from a missed win
+        if pos.get_game_state() == GameState::FIFTYMOVERULE {
+            return None;
         }
 
         // A real game end beats adjudication (e.g. the adjudicated move was mate)
@@ -177,7 +214,7 @@ mod tests {
 
     fn play(fen: &str, extra: &[&str]) -> Option<(Vec<DataPoints>, f32)> {
         let mut pos = Position::from_fen(fen).expect("valid fen");
-        search().datagen(&mut pos, &args(extra), &no_stop())
+        search().datagen(&mut pos, &args(extra), &no_stop(), None)
     }
 
     // ---------- results ----------
@@ -248,7 +285,11 @@ mod tests {
     fn stop_flag_discards_the_game() {
         let mut pos = Position::default();
         let stop = Arc::new(AtomicBool::new(true));
-        assert!(search().datagen(&mut pos, &args(&[]), &stop).is_none());
+        assert!(
+            search()
+                .datagen(&mut pos, &args(&[]), &stop, None)
+                .is_none()
+        );
     }
 
     // ---------- adjudication ----------
@@ -317,7 +358,7 @@ mod tests {
 
         // Random openings can be discarded; try until one is kept
         let (points, _) = (0..20)
-            .find_map(|_| search.datagen(&mut Position::default(), &args, &no_stop()))
+            .find_map(|_| search.datagen(&mut Position::default(), &args, &no_stop(), None))
             .expect("every opening was discarded");
 
         assert!(!points.is_empty());
@@ -341,7 +382,7 @@ mod tests {
         let mut search = search();
         let mut first = || {
             let (points, result) = search
-                .datagen(&mut Position::default(), &args, &no_stop())
+                .datagen(&mut Position::default(), &args, &no_stop(), None)
                 .expect("not discarded");
             (
                 points

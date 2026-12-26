@@ -9,6 +9,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+use shakmaty::Chess;
+use shakmaty_syzygy::Tablebase;
+
 use crate::{
     DatagenArgs,
     dto::transposition_table::TranspositionTable,
@@ -29,6 +32,12 @@ impl Datagen {
             .as_ref()
             .map(|path| fs::read_to_string(path).expect("cannot open book"));
 
+        let tables: Option<Tablebase<Chess>> = args.syzygy.as_ref().map(|dir| {
+            let mut t = Tablebase::new();
+            t.add_directory(dir).expect("cannot read syzygy folder");
+            t
+        });
+
         let positions: Vec<&str> = match &book_text {
             Some(text) => text.lines().collect(),
             None => vec![STARTPOS],
@@ -41,8 +50,9 @@ impl Datagen {
 
         thread::scope(|s| {
             for id in 0..args.threads {
-                let (args, stop, written, pos) = (&args, &stop, &written, &positions);
-                s.spawn(move || Self::worker(id, args, written, stop, pos));
+                let (args, stop, written, pos, eg_tables) =
+                    (&args, &stop, &written, &positions, &tables);
+                s.spawn(move || Self::worker(id, args, written, stop, pos, eg_tables.as_ref()));
             }
 
             while !stop.load(Ordering::Relaxed) {
@@ -69,6 +79,7 @@ impl Datagen {
         written: &AtomicU64,
         stop: &Arc<AtomicBool>,
         positions: &[&str],
+        eg_tables: Option<&Tablebase<Chess>>,
     ) {
         let tt = Arc::new(TranspositionTable::with_size_mb(args.tt_size));
         let mut search = Search::with_tt(tt, Arc::new(AtomicU64::new(0)));
@@ -90,7 +101,7 @@ impl Datagen {
                 }
             }
 
-            let datapoints = search.datagen(&mut pos, args, stop);
+            let datapoints = search.datagen(&mut pos, args, stop, eg_tables);
 
             if let Some((points, result)) = datapoints {
                 for p in &points {
