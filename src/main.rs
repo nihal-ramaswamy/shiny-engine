@@ -43,6 +43,10 @@ pub struct DatagenArgs {
     #[arg(long)]
     pub out: PathBuf,
 
+    /// Folder with Syzygy tables; games end at 5 pieces with the exact result
+    #[arg(long)]
+    pub syzygy: Option<PathBuf>,
+
     /// Max depth to search till
     #[arg(long, default_value_t = 100)]
     pub depth: usize,

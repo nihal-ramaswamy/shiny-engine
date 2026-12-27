@@ -156,6 +156,13 @@ impl Position {
         self.pieces_on_board[square as usize]
     }
 
+    pub fn piece_count(&self) -> usize {
+        self.pieces_on_board
+            .iter()
+            .filter(|&p| *p != Piece::Empty)
+            .count()
+    }
+
     pub fn get_board_for_piece(&mut self, piece: Piece) -> &mut Board {
         match piece {
             Piece::WhitePawn => &mut self.w_pawns,
