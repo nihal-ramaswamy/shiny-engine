@@ -13,7 +13,10 @@ use crate::{
         search_pool::SearchPool,
         uci_flags::UciCommand,
     },
-    game::{evaluation::evaluate::Evaluate, position::Position},
+    game::{
+        evaluation::{evaluate::Evaluate, pesto::EvaluatePesto},
+        position::Position,
+    },
     utils::consts,
 };
 
@@ -100,7 +103,7 @@ impl Uci {
                     println!("uciok");
                 }
                 UciCommand::Eval => {
-                    let eval = Evaluate::evaluate_pos(&position);
+                    let eval = EvaluatePesto::default().evaluate(&position);
                     println!("{}", eval);
                 }
                 UciCommand::SetOption => match Self::parse_setoption(&mut words) {

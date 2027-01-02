@@ -2,8 +2,11 @@
 #![allow(clippy::module_inception)]
 
 use crate::game::{
-    attack_tables, datagen, evaluation::evaluate::Evaluate, position::Position,
-    search::search::Search, uci::uci::Uci,
+    attack_tables, datagen,
+    evaluation::{evaluate::Evaluate, pesto::EvaluatePesto},
+    position::Position,
+    search::search::Search,
+    uci::uci::Uci,
 };
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
@@ -132,7 +135,7 @@ fn main() {
         Some(Command::Eval { fen }) => {
             let res = Position::from_fen(&fen);
             match res {
-                Ok(fen) => println!("{}", Evaluate::evaluate_pos(&fen)),
+                Ok(fen) => println!("{}", EvaluatePesto::default().evaluate(&fen)),
                 Err(e) => panic!("Invalid fen: {}", e),
             }
         }

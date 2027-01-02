@@ -14,7 +14,7 @@ use crate::{
         square::{Square, SquareValue},
         transposition_cache_entry::{AlphaBetaBound, TranspositionCacheEntryReadOnly},
     },
-    game::{evaluation::evaluate::Evaluate, position::Position, search::search::Search},
+    game::{position::Position, search::search::Search},
     utils::consts::{
         self, FUTILITY_MARGIN, FUTILITY_MAX_DEPTH, LMP_BASE, LMP_DEPTH, MATE_VALUE, MAX_PLY,
         NULL_MOVE_PRUNING_DEPTH, RFP_MARGIN, RFP_MAX_DEPTH,
@@ -144,7 +144,7 @@ impl Search {
         beta: i32,
         ply: i32,
     ) -> (i32, Option<i32>) {
-        let eval = Evaluate::evaluate_pos(pos);
+        let eval = self.evaluate.evaluate(pos);
 
         let remaining = depth - current_depth;
         if ply > 0
@@ -255,7 +255,10 @@ impl Search {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dto::go_params::SearchLimits;
+    use crate::{
+        dto::go_params::SearchLimits,
+        game::evaluation::{evaluate::Evaluate, pesto::EvaluatePesto},
+    };
     use std::time::Instant;
 
     /// White has king and queen against a lone king: the static eval is far above any
@@ -284,7 +287,7 @@ mod tests {
     fn try_null(fen: &str, params: SearchParams) -> (Option<i32>, u64) {
         let mut search = Search::default();
         let mut pos = Position::from_fen(fen).unwrap();
-        let eval = Evaluate::evaluate_pos(&pos);
+        let eval = search.evaluate.evaluate(&pos);
         let mut move_stack = vec![None; params.ply as usize];
         let result = search.null_move_pruning(eval, &mut pos, params, &no_stop(), &mut move_stack);
         (result, search.nodes_counted)
@@ -316,7 +319,7 @@ mod tests {
         let fen = "4k3/8/8/8/8/8/4r3/2Q1K3 w - - 0 1";
         let pos = Position::from_fen(fen).unwrap();
         assert!(pos.in_check());
-        assert!(Evaluate::evaluate_pos(&pos) > 0);
+        assert!(EvaluatePesto::default().evaluate(&pos) > 0);
         assert_eq!(
             try_null(fen, node(R + 1, 1, 0, NullMovePruningState::ALLOWED)),
             (None, 0)
@@ -327,7 +330,7 @@ mod tests {
     fn null_move_is_skipped_with_only_king_and_pawns() {
         // White is a pawn up, but has nothing except king and pawns: zugzwang is likely
         let fen = "4k3/8/8/8/8/8/4PP2/4K3 w - - 0 1";
-        assert!(Evaluate::evaluate_pos(&Position::from_fen(fen).unwrap()) > -500);
+        assert!(EvaluatePesto::default().evaluate(&Position::from_fen(fen).unwrap()) > -500);
         assert_eq!(
             try_null(fen, node(R + 1, 1, -500, NullMovePruningState::ALLOWED)),
             (None, 0)
@@ -357,7 +360,7 @@ mod tests {
 
     #[test]
     fn null_move_is_skipped_when_eval_is_below_beta() {
-        let eval = Evaluate::evaluate_pos(&Position::from_fen(QUEEN_UP).unwrap());
+        let eval = EvaluatePesto::default().evaluate(&Position::from_fen(QUEEN_UP).unwrap());
         assert_eq!(
             try_null(
                 QUEEN_UP,
@@ -381,7 +384,7 @@ mod tests {
         let mut search = Search::default();
         let mut pos = Position::from_fen(QUEEN_UP).unwrap();
         let (fen, hash, history) = (pos.to_fen(), pos.hash, pos.history.len());
-        let eval = Evaluate::evaluate_pos(&pos);
+        let eval = EvaluatePesto::default().evaluate(&pos);
         search.null_move_pruning(
             eval,
             &mut pos,
@@ -398,7 +401,7 @@ mod tests {
     fn a_null_move_cutoff_is_stored_as_a_lower_bound() {
         let mut search = Search::default();
         let mut pos = Position::from_fen(QUEEN_UP).unwrap();
-        let eval = Evaluate::evaluate_pos(&pos);
+        let eval = EvaluatePesto::default().evaluate(&pos);
         let result = search.null_move_pruning(
             eval,
             &mut pos,
@@ -421,7 +424,7 @@ mod tests {
         search.can_stop = true;
         search.nodes_limit = 0;
         let mut pos = Position::from_fen(QUEEN_UP).unwrap();
-        let eval = Evaluate::evaluate_pos(&pos);
+        let eval = search.evaluate.evaluate(&pos);
         let result = search.null_move_pruning(
             eval,
             &mut pos,

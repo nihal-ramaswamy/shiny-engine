@@ -1,5 +1,6 @@
 use std::{
     cmp::max,
+    path::Path,
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -22,10 +23,14 @@ use crate::{
         transposition_cache_entry::{AlphaBetaBound, TranspositionCacheEntryReadOnly},
         transposition_table::TranspositionTable,
     },
-    game::{evaluation::evaluate::Evaluate, position::Position, search::lmr::Lmr},
+    game::{
+        evaluation::{evaluate::Evaluator, linear::LinearNet, pesto::EvaluatePesto},
+        position::Position,
+        search::lmr::Lmr,
+    },
     utils::consts::{
         ASPIRATION_DELTA, ASPIRATION_MIN_DEPTH, INF_MATE_VALUE, LMR_MIN_DEPTH, LMR_MIN_MOVES,
-        MATE_VALUE, MAX_PLY, NODES_CHECK_MASK, ONE_YEAR,
+        MATE_VALUE, MAX_PLY, MODEL_PATH, NODES_CHECK_MASK, ONE_YEAR,
     },
 };
 
@@ -46,12 +51,19 @@ pub struct Search {
     pub root_index: usize,
     pub shared_nodes: Arc<AtomicU64>, // same Arc in every thread, owned by the pool
     nodes_reported: u64,              // how much of nodes_counted is already in shared_nodes
+    pub evaluate: Evaluator,
     #[cfg(test)]
     pub selective: bool,
 }
 
 impl Default for Search {
     fn default() -> Self {
+        let path = Path::new(MODEL_PATH);
+        let eval = if path.exists() {
+            Evaluator::Linear(LinearNet::load(path))
+        } else {
+            Evaluator::Pesto(EvaluatePesto::default())
+        };
         Search {
             transposition_table: Arc::new(TranspositionTable::default()),
             killer_moves: [[None; 2]; MAX_PLY as usize],
@@ -66,6 +78,7 @@ impl Default for Search {
             root_index: 0,
             nodes_reported: 0,
             shared_nodes: Arc::new(AtomicU64::new(0)),
+            evaluate: eval,
             #[cfg(test)]
             selective: true,
         }
@@ -80,6 +93,13 @@ impl Search {
     }
 
     pub fn with_tt(tt: Arc<TranspositionTable>, shared_nodes: Arc<AtomicU64>) -> Self {
+        let path = Path::new(MODEL_PATH);
+        let eval = if path.exists() {
+            Evaluator::Linear(LinearNet::load(path))
+        } else {
+            Evaluator::Pesto(EvaluatePesto::default())
+        };
+
         Search {
             transposition_table: tt,
             killer_moves: [[None; 2]; MAX_PLY as usize],
@@ -94,6 +114,7 @@ impl Search {
             root_index: 0,
             nodes_reported: 0,
             shared_nodes, // the pool's counter, not a new one
+            evaluate: eval,
             #[cfg(test)]
             selective: true,
         }
@@ -204,7 +225,7 @@ impl Search {
                 params.ply,
             )
         } else {
-            (Evaluate::evaluate_pos(pos), None)
+            (self.evaluate.evaluate(pos), None)
         };
         if let Some(beta) = res.1 {
             return (None, beta);
@@ -463,7 +484,7 @@ impl Search {
         self.nodes_counted += 1;
         let in_check = pos.in_check();
         let original_alpha = alpha;
-        let eval = Evaluate::evaluate_pos(pos);
+        let eval = self.evaluate.evaluate(pos);
         let mut best_score = eval;
 
         if in_check {
@@ -702,7 +723,7 @@ impl Search {
 
 #[cfg(test)]
 mod tests {
-    use crate::utils::consts::TRANSPOSITION_CACHE_SIZE;
+    use crate::{game::evaluation::evaluate::Evaluate, utils::consts::TRANSPOSITION_CACHE_SIZE};
 
     use super::*;
 
@@ -926,7 +947,11 @@ mod tests {
     fn quiesce_with_nothing_to_capture_returns_static_eval() {
         for fen in ["4k3/8/8/8/8/8/8/4K3 w - - 0 1", START] {
             let pos = Position::from_fen(fen).unwrap();
-            assert_eq!(quiesce_fen(fen), Evaluate::evaluate_pos(&pos), "{fen}");
+            assert_eq!(
+                quiesce_fen(fen),
+                EvaluatePesto::default().evaluate(&pos),
+                "{fen}"
+            );
         }
     }
 
@@ -935,14 +960,14 @@ mod tests {
         // Qxd5 exd5 loses the queen, so standing pat is best
         let fen = "4k3/8/4p3/3p4/8/8/3Q4/4K3 w - - 0 1";
         let pos = Position::from_fen(fen).unwrap();
-        assert_eq!(quiesce_fen(fen), Evaluate::evaluate_pos(&pos));
+        assert_eq!(quiesce_fen(fen), EvaluatePesto::default().evaluate(&pos));
     }
 
     #[test]
     fn quiesce_takes_a_free_piece() {
         let fen = "4k3/8/8/3q4/8/8/3R4/4K3 w - - 0 1";
         let pos = Position::from_fen(fen).unwrap();
-        assert!(quiesce_fen(fen) > Evaluate::evaluate_pos(&pos) + 800);
+        assert!(quiesce_fen(fen) > EvaluatePesto::default().evaluate(&pos) + 800);
     }
 
     #[test]
@@ -950,7 +975,7 @@ mod tests {
         // exd6 e.p. wins a pawn
         let fen = "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1";
         let pos = Position::from_fen(fen).unwrap();
-        assert!(quiesce_fen(fen) > Evaluate::evaluate_pos(&pos));
+        assert!(quiesce_fen(fen) > EvaluatePesto::default().evaluate(&pos));
     }
 
     #[test]
@@ -969,7 +994,7 @@ mod tests {
         let pos = Position::from_fen(fen).unwrap();
         assert!(pos.in_check());
         assert!(
-            Evaluate::evaluate_pos(&pos) > 0,
+            EvaluatePesto::default().evaluate(&pos) > 0,
             "static eval should favour black"
         );
         assert_eq!(quiesce_fen(fen), -MATE_VALUE);
@@ -982,7 +1007,7 @@ mod tests {
         let fen = "4q1k1/8/5N2/8/8/8/8/7K b - - 0 1";
         let pos = Position::from_fen(fen).unwrap();
         assert!(pos.in_check());
-        let stand_pat = Evaluate::evaluate_pos(&pos);
+        let stand_pat = EvaluatePesto::default().evaluate(&pos);
         let score = quiesce_fen(fen);
         assert!(
             score < stand_pat - 300,
